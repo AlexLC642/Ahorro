@@ -16,7 +16,7 @@ import { FormPrestamo, numeroPrestamo } from '../components/Prestamo'
 type Filtro = 'activos' | 'atrasados' | 'pagados' | 'todos'
 
 export default function Prestamos() {
-  const { esAdmin } = useAdmin()
+  const { esAdmin, setPidePin } = useAdmin()
   const ajustes = useAjustes()
   const navegar = useNavigate()
   const [toast, mostrar] = useToast()
@@ -145,11 +145,10 @@ export default function Prestamos() {
     <div className="space-y-4">
       <Encabezado titulo="Préstamos" descripcion="Caja Chica y Caja Grande">
         <Exportar pdf={pdf} excel={excel} />
-        {esAdmin && (
-          <Boton icono={Plus} onClick={() => setNuevo(true)}>
-            Nuevo préstamo
-          </Boton>
-        )}
+        {/* Siempre visible: si no es administrador, primero pide el PIN o la huella */}
+        <Boton icono={Plus} onClick={() => (esAdmin ? setNuevo(true) : setPidePin(true))}>
+          Nuevo préstamo
+        </Boton>
       </Encabezado>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

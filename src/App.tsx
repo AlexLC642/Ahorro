@@ -53,9 +53,8 @@ function Marca({ nombre, modo }: { nombre: string; modo: string }) {
 
 export default function App() {
   const ajustes = useAjustes()
-  const { esAdmin, salirAdmin } = useAdmin()
+  const { esAdmin, salirAdmin, pidePin, setPidePin } = useAdmin()
   const enLinea = useEnLinea()
-  const [pidePin, setPidePin] = useState(false)
 
   useEffect(() => {
     generarCalendario()

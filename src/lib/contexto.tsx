@@ -8,9 +8,19 @@ interface Ctx {
   entrarAdmin: (pin: string) => boolean
   entrarConBiometria: () => Promise<boolean>
   salirAdmin: () => void
+  /** Ventana para entrar como administrador (PIN o huella), se puede abrir desde cualquier pantalla */
+  pidePin: boolean
+  setPidePin: (v: boolean) => void
 }
 
-const AdminCtx = createContext<Ctx>({ esAdmin: false, entrarAdmin: () => false, entrarConBiometria: async () => false, salirAdmin: () => {} })
+const AdminCtx = createContext<Ctx>({
+  esAdmin: false,
+  entrarAdmin: () => false,
+  entrarConBiometria: async () => false,
+  salirAdmin: () => {},
+  pidePin: false,
+  setPidePin: () => {},
+})
 
 const CLAVE = 'modo-admin'
 
@@ -25,6 +35,7 @@ function leer(): boolean {
 export function ProveedorAdmin({ children }: { children: ReactNode }) {
   const ajustes = useAjustes()
   const [esAdmin, setEsAdmin] = useState(leer)
+  const [pidePin, setPidePin] = useState(false)
 
   const guardar = (v: boolean) => {
     setEsAdmin(v)
@@ -50,6 +61,8 @@ export function ProveedorAdmin({ children }: { children: ReactNode }) {
           return ok
         },
         salirAdmin: () => guardar(false),
+        pidePin,
+        setPidePin,
       }}
     >
       {children}

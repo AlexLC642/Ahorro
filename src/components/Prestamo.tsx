@@ -3,9 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { anotar, db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
 import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/validar'
 import { useAdmin, useAjustes } from '../lib/contexto'
-import { fechaCorta, hoyISO, q, redondear, sumar } from '../lib/formato'
+import { fechaCorta, hoyISO, q, redondear, sumar, sumarMeses } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
-import { Aviso, Boton, Campo, Dato, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal, Selector } from './ui'
+import { Aviso, Boton, Campo, Dato, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal } from './ui'
 
 /** Número del préstamo dentro de su caja (Primer, Segundo…), como en la libreta. */
 export function numeroPrestamo(p: Prestamo, todos: Prestamo[]): number {
@@ -374,6 +374,7 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
   const [plazo, setPlazo] = useState<number | ''>(ajustes.plazoChica)
   const [nota, setNota] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [guardando, setGuardando] = useState(false)
 
   const n = Number(libreta)
   const info = useLiveQuery(async () => {
@@ -386,101 +387,179 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
   }, [n])
 
   const m = Number(monto) || 0
+  const minimo = caja === 'chica' ? ajustes.prestamoMin : 0
+  const interesMes = redondear((m * (Number(tasa) || 0)) / 100)
+
+  // Lo que IMPIDE guardar (se explica junto al campo)
+  const errorMonto =
+    monto === '' ? null : m <= 0 ? 'Escriba un monto mayor que cero.' : m > ajustes.prestamoMax ? `El máximo es ${q(ajustes.prestamoMax)}.` : m < minimo ? `En Caja Chica el mínimo es ${q(minimo)}.` : null
+  const errorPersona = !libreta ? null : !info ? null : !info.persona ? `No existe la libreta ${libreta}.` : !info.persona.activo ? 'Está retirado; no se le puede prestar.' : null
+
+  // Lo que solo hay que tener en cuenta (no impide guardar)
   const avisos: string[] = []
-  if (info?.persona && m > info.ahorrado) avisos.push(`Pide más de lo que tiene ahorrado (${q(info.ahorrado)}). El máximo es según su ahorro.`)
-  if (info?.activos.length) avisos.push(`Ya tiene ${info.activos.length} préstamo(s) activo(s).`)
+  if (info?.persona && m > info.ahorrado) avisos.push(`Pide más de lo que tiene ahorrado (${q(info.ahorrado)}).`)
+  if (info?.activos.length) avisos.push(`Ya tiene ${info.activos.length} préstamo${info.activos.length > 1 ? 's' : ''} activo${info.activos.length > 1 ? 's' : ''}.`)
+  if (fecha > hoyISO()) avisos.push(`La fecha (${fechaCorta(fecha)}) todavía no llega.`)
+
+  const listo = !!info?.persona && info.persona.activo && m > 0 && !errorMonto
+
+  const guardar = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    if (!info?.persona) return setError('Escriba el número de libreta de quien pide el préstamo.')
+    if (errorPersona) return setError(errorPersona)
+    const err = validarMonto(monto, 'el monto del préstamo', { requerido: true }) ?? errorMonto ?? validarFecha(fecha, 'la fecha del préstamo') ?? validarTasa(tasa) ?? validarPlazo(plazo)
+    if (err) return setError(err)
+    setGuardando(true)
+    await db.prestamos.add({
+      libreta: n,
+      caja,
+      fecha,
+      monto: m,
+      tasaMensual: Number(tasa) || 0,
+      plazoMeses: Number(plazo) || 1,
+      estado: 'activo',
+      nota: nota.trim() || undefined,
+    })
+    await anotar(
+      'prestamo',
+      `Préstamo a ${info.persona.nombre}: ${nombreCaja(caja)} ${q(m)} al ${Number(tasa)}% mensual por ${Number(plazo)} meses (${fechaCorta(fecha)})${avisos.length ? ` · avisos: ${avisos.join(' ')}` : ''}`,
+      { libreta: n, monto: m },
+    )
+    onListo()
+  }
+
+  const Paso = ({ n: num, titulo }: { n: number; titulo: string }) => (
+    <div className="flex items-center gap-2 mb-2">
+      <span className="grid size-5 place-items-center rounded-full bg-gray-900 text-[11px] font-semibold text-white">{num}</span>
+      <span className="text-sm font-medium text-gray-900">{titulo}</span>
+    </div>
+  )
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        setError(null)
-        if (!info?.persona) return setError('Escriba un número de libreta que exista.')
-        if (!info.persona.activo) return setError(`${info.persona.nombre} está retirado; no se le puede prestar.`)
-        const err =
-          validarMonto(monto, 'el monto del préstamo', { requerido: true }) ??
-          validarFecha(fecha, 'la fecha del préstamo') ??
-          validarTasa(tasa) ??
-          validarPlazo(plazo)
-        if (err) return setError(err)
-        if (m > ajustes.prestamoMax) return setError(`El monto máximo de préstamo es ${q(ajustes.prestamoMax)}.`)
-        if (caja === 'chica' && m < ajustes.prestamoMin) return setError(`En caja chica el préstamo mínimo es ${q(ajustes.prestamoMin)}.`)
-        if (fecha > hoyISO() && !confirm(`La fecha del préstamo (${fechaCorta(fecha)}) es en el futuro. ¿Seguro?`)) return
-        if (avisos.length && !confirm(`${avisos.join('\n')}\n\n¿Desea hacer el préstamo de todos modos?`)) return
-        await anotar(
-          'prestamo',
-          `Préstamo a ${info.persona.nombre}: ${nombreCaja(caja)} ${q(m)} al ${Number(tasa)}% mensual por ${Number(plazo)} meses (${fechaCorta(fecha)})`,
-          { libreta: n, monto: m },
-        )
-        await db.prestamos.add({
-          libreta: n,
-          caja,
-          fecha,
-          monto: m,
-          tasaMensual: Number(tasa) || 0,
-          plazoMeses: Number(plazo) || 1,
-          estado: 'activo',
-          nota: nota.trim() || undefined,
-        })
-        onListo()
-      }}
-    >
-      <div className="grid grid-cols-[120px_1fr] gap-3 items-end">
-        <Campo etiqueta="No. de libreta">
-          <EntradaDigitos valor={libreta} onCambio={setLibreta} max={4} className="text-lg font-semibold text-center" autoFocus={!libretaInicial} />
-        </Campo>
-        <div className="pb-2.5 font-semibold text-lg truncate">
-          {info?.persona ? info.persona.nombre : libreta ? <span className="text-red-600 text-sm">No existe</span> : ''}
+    <form className="space-y-6" onSubmit={guardar}>
+      {/* 1. Quién */}
+      <div>
+        <Paso n={1} titulo="¿Quién pide el préstamo?" />
+        <div className="flex items-center gap-3">
+          <EntradaDigitos valor={libreta} onCambio={setLibreta} max={4} placeholder="No." className="!w-24 text-lg font-semibold text-center" autoFocus={!libretaInicial} aria-label="Número de libreta" />
+          <div className="flex-1 min-w-0">
+            {info?.persona ? (
+              <>
+                <div className="font-semibold text-gray-900 truncate">{info.persona.nombre}</div>
+                <div className="text-xs text-gray-500">
+                  Tiene ahorrado {q(info.ahorrado)}
+                  {info.activos.length > 0 && ` · ${info.activos.length} préstamo(s) activo(s)`}
+                </div>
+              </>
+            ) : (
+              <div className="text-sm text-gray-400">{errorPersona ?? 'Escriba el número de libreta'}</div>
+            )}
+          </div>
+        </div>
+        {errorPersona && info?.persona && <p className="text-xs text-red-600 mt-1.5">{errorPersona}</p>}
+      </div>
+
+      {/* 2. Caja */}
+      <div>
+        <Paso n={2} titulo="¿De qué caja?" />
+        <div className="grid grid-cols-2 gap-2">
+          {(['chica', 'grande'] as Caja[]).map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => {
+                setCaja(c)
+                setTasa(c === 'chica' ? ajustes.tasaChica : ajustes.tasaGrande)
+                setPlazo(c === 'chica' ? ajustes.plazoChica : ajustes.plazoGrande)
+              }}
+              className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                caja === c ? 'border-emerald-700 bg-emerald-50/70 ring-1 ring-emerald-700' : 'border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              <div className="text-sm font-medium text-gray-900">{nombreCaja(c)}</div>
+              <div className="text-xs text-gray-500">
+                {c === 'chica'
+                  ? `${q(ajustes.prestamoMin)} a ${q(ajustes.prestamoMax)} · ${ajustes.plazoChica} meses`
+                  : `Hasta ${q(ajustes.prestamoMax)} · interés es suyo`}
+              </div>
+            </button>
+          ))}
         </div>
       </div>
-      {info?.persona && <p className="text-sm text-gray-600 -mt-2">Tiene ahorrado {q(info.ahorrado)}</p>}
-      <div className="grid grid-cols-2 gap-3">
-        <Campo etiqueta="Caja">
-          <Selector
-            value={caja}
-            onChange={(e) => {
-              const c = e.target.value as Caja
-              setCaja(c)
-              setTasa(c === 'chica' ? ajustes.tasaChica : ajustes.tasaGrande)
-              setPlazo(c === 'chica' ? ajustes.plazoChica : ajustes.plazoGrande)
-            }}
-          >
-            <option value="chica">Caja Chica</option>
-            <option value="grande">Caja Grande</option>
-          </Selector>
-        </Campo>
-        <Campo etiqueta="Fecha del préstamo">
-          <Entrada type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-        </Campo>
-        <Campo etiqueta="Monto del préstamo">
-          <EntradaQ valor={monto} onCambio={setMonto} autoFocus={!!libretaInicial} />
-        </Campo>
-        <Campo etiqueta="Interés mensual (%)">
-          <Entrada type="number" inputMode="decimal" step="0.1" value={tasa} onChange={(e) => setTasa(e.target.value === '' ? '' : Number(e.target.value))} />
-        </Campo>
-        <Campo etiqueta="Periodo (meses)">
-          <Entrada type="number" inputMode="numeric" value={plazo} onChange={(e) => setPlazo(e.target.value === '' ? '' : Number(e.target.value))} />
-        </Campo>
-        <Campo etiqueta="Nota (opcional)">
-          <Entrada value={nota} onChange={(e) => setNota(e.target.value)} />
-        </Campo>
+
+      {/* 3. Monto */}
+      <div>
+        <Paso n={3} titulo="¿Cuánto?" />
+        <EntradaQ valor={monto} onCambio={setMonto} grande placeholder="0.00" autoFocus={!!libretaInicial} aria-label="Monto del préstamo" />
+        {errorMonto ? (
+          <p className="text-xs text-red-600 mt-1.5">{errorMonto}</p>
+        ) : (
+          <p className="text-xs text-gray-500 mt-1.5">{caja === 'chica' ? `De ${q(ajustes.prestamoMin)} a ${q(ajustes.prestamoMax)}` : `Hasta ${q(ajustes.prestamoMax)}`}</p>
+        )}
       </div>
-      {m > 0 && (
-        <div className="rounded-xl bg-emerald-50 p-3 text-emerald-900">
-          Interés al mes: <b>{q(redondear((m * (Number(tasa) || 0)) / 100))}</b> · En {Number(plazo) || 0} meses:{' '}
-          <b>{q(redondear(((m * (Number(tasa) || 0)) / 100) * (Number(plazo) || 0)))}</b>
-          <span className="block text-xs text-emerald-800 mt-0.5">Si abona antes, el interés baja porque se calcula sobre lo que todavía debe.</span>
+
+      {/* 4. Condiciones */}
+      <div>
+        <Paso n={4} titulo="Condiciones" />
+        <div className="grid grid-cols-3 gap-3">
+          <Campo etiqueta="Interés al mes">
+            <div className="relative">
+              <Entrada
+                inputMode="decimal"
+                value={tasa}
+                onChange={(e) => {
+                  const t = e.target.value.replace(/[^\d.]/g, '').slice(0, 4)
+                  setTasa(t === '' ? '' : Number(t))
+                }}
+                className="pr-7"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">%</span>
+            </div>
+          </Campo>
+          <Campo etiqueta="Meses">
+            <EntradaDigitos valor={plazo === '' ? '' : String(plazo)} onCambio={(v) => setPlazo(v === '' ? '' : Number(v))} max={2} />
+          </Campo>
+          <Campo etiqueta="Fecha">
+            <Entrada type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="!px-2 text-sm" />
+          </Campo>
+        </div>
+        <div className="mt-3">
+          <Entrada value={nota} onChange={(e) => setNota(e.target.value.slice(0, 120))} placeholder="Nota (opcional)" />
+        </div>
+      </div>
+
+      {/* 5. Resumen */}
+      {m > 0 && !errorMonto && (
+        <div className="rounded-lg bg-gray-50 p-4 text-sm">
+          <div className="flex justify-between">
+            <span className="text-gray-500">Interés cada mes</span>
+            <span className="font-medium tabular-nums">{q(interesMes)}</span>
+          </div>
+          <div className="flex justify-between mt-1">
+            <span className="text-gray-500">Interés en {Number(plazo) || 0} meses</span>
+            <span className="font-medium tabular-nums">{q(redondear(interesMes * (Number(plazo) || 0)))}</span>
+          </div>
+          <div className="flex justify-between mt-1">
+            <span className="text-gray-500">Debe pagarlo a más tardar</span>
+            <span className="font-medium">{fechaCorta(sumarMeses(fecha, Number(plazo) || 0))}</span>
+          </div>
+          <p className="text-xs text-gray-400 mt-2">Si abona antes, el interés baja porque se calcula sobre lo que todavía debe.</p>
         </div>
       )}
-      {avisos.map((a) => (
-        <Aviso key={a} tipo="alerta">
-          {a}
+
+      {avisos.length > 0 && listo && (
+        <Aviso tipo="alerta">
+          {avisos.map((a) => (
+            <div key={a}>{a}</div>
+          ))}
+          <div className="mt-1 text-xs opacity-80">Puede hacer el préstamo de todos modos.</div>
         </Aviso>
-      ))}
+      )}
       {error && <Aviso tipo="error">{error}</Aviso>}
-      <Boton type="submit" grande className="w-full">
-        Guardar préstamo
+
+      <Boton type="submit" grande className="w-full" disabled={!listo || guardando}>
+        {avisos.length && listo ? 'Prestar de todos modos' : 'Guardar préstamo'}
       </Boton>
     </form>
   )

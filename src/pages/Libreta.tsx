@@ -21,7 +21,7 @@ import { FormPrestamo, TarjetaPrestamo } from '../components/Prestamo'
 export default function Libreta() {
   const { libreta: param } = useParams()
   const libreta = Number(param)
-  const { esAdmin } = useAdmin()
+  const { esAdmin, setPidePin } = useAdmin()
   const ajustes = useAjustes()
   const navegar = useNavigate()
   const [toast, mostrar] = useToast()
@@ -324,8 +324,8 @@ export default function Libreta() {
           <Tarjeta
             titulo="Préstamos"
             accion={
-              esAdmin && (
-                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => setModal('prestamo')}>
+              persona.activo && (
+                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => (esAdmin ? setModal('prestamo') : setPidePin(true))}>
                   Nuevo préstamo
                 </Boton>
               )
