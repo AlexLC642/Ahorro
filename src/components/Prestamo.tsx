@@ -5,7 +5,7 @@ import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/va
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { fechaCorta, hoyISO, q, redondear, sumar } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
-import { Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Selector } from './ui'
+import { Aviso, Boton, Campo, Dato, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal, Selector } from './ui'
 
 /** Número del préstamo dentro de su caja (Primer, Segundo…), como en la libreta. */
 export function numeroPrestamo(p: Prestamo, todos: Prestamo[]): number {
@@ -55,7 +55,7 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
           <Dato etiqueta="Periodo" valor={`${prestamo.plazoMeses} meses (hasta ${fechaCorta(est.vencimiento)})`} />
         </div>
         {origen && <p className="text-sm text-gray-500">Viene de reestructurar el préstamo del {fechaCorta(origen.fecha)} ({q(origen.monto)}).</p>}
-        {prestamo.nota && <p className="text-sm text-gray-600">📝 {prestamo.nota}</p>}
+        {prestamo.nota && <p className="text-sm text-gray-500">Nota: {prestamo.nota}</p>}
 
         <div className="overflow-x-auto">
           <table className="tabla">
@@ -428,7 +428,7 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
     >
       <div className="grid grid-cols-[120px_1fr] gap-3 items-end">
         <Campo etiqueta="No. de libreta">
-          <Entrada value={libreta} onChange={(e) => setLibreta(e.target.value)} inputMode="numeric" className="text-xl font-bold text-center" autoFocus={!libretaInicial} />
+          <EntradaDigitos valor={libreta} onCambio={setLibreta} max={4} className="text-lg font-semibold text-center" autoFocus={!libretaInicial} />
         </Campo>
         <div className="pb-2.5 font-semibold text-lg truncate">
           {info?.persona ? info.persona.nombre : libreta ? <span className="text-red-600 text-sm">No existe</span> : ''}

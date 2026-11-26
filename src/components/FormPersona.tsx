@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { anotar, db, type Persona } from '../db'
 import { hoyISO, limpiarNombre, normalizar } from '../lib/formato'
 import { formatearTelefono, validarLibreta, validarNombre, validarTelefono } from '../lib/validar'
-import { Aviso, Boton, Campo, Entrada } from './ui'
+import { Aviso, Boton, Campo, Entrada, EntradaDigitos, EntradaTelefono } from './ui'
 
 /** Formulario para inscribir o editar un ahorrador. */
 export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial<Persona>; onGuardado: (p: Persona) => void }) {
@@ -13,6 +13,7 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
   const [recomendado, setRecomendado] = useState(inicial?.recomendadoPor ? String(inicial.recomendadoPor) : '')
   const [notas, setNotas] = useState(inicial?.notas ?? '')
   const [error, setError] = useState<string | null>(null)
+  const telDigitos = telefono.replace(/\D/g, '').length
 
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -82,22 +83,33 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
 
   return (
     <form onSubmit={guardar} className="space-y-4">
-      <div className="grid grid-cols-[120px_1fr] gap-3">
+      <div className="grid grid-cols-[110px_1fr] gap-3">
         <Campo etiqueta="No. de libreta">
-          <Entrada value={libreta} onChange={(e) => setLibreta(e.target.value)} inputMode="numeric" className="text-xl font-bold text-center" autoFocus={!libreta} />
+          <EntradaDigitos valor={libreta} onCambio={setLibreta} max={4} className="text-lg font-semibold text-center" autoFocus={!libreta} />
         </Campo>
         <Campo etiqueta="Nombre completo">
-          <Entrada value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombres y apellidos" autoFocus={!!libreta} />
+          <Entrada
+            value={nombre}
+            // Solo letras, espacios, punto, guion y apóstrofo; máximo 80
+            onChange={(e) => setNombre(e.target.value.replace(/[^\p{L} .'-]/gu, '').replace(/\s{2,}/g, ' ').slice(0, 80))}
+            placeholder="Nombres y apellidos"
+            autoComplete="off"
+            autoFocus={!!libreta}
+          />
         </Campo>
       </div>
-      <Campo etiqueta="Teléfono (opcional)">
-        <Entrada value={telefono} onChange={(e) => setTelefono(e.target.value)} inputMode="tel" placeholder="5555 5555" />
+      <Campo
+        etiqueta="Teléfono (opcional)"
+        error={telDigitos > 0 && telDigitos < 8 ? `Faltan ${8 - telDigitos} número${8 - telDigitos === 1 ? '' : 's'} (deben ser 8)` : null}
+        ayuda="8 números, sin el +502"
+      >
+        <EntradaTelefono valor={telefono} onCambio={setTelefono} placeholder="5555 5555" />
       </Campo>
       <Campo etiqueta="Recomendado por (opcional)" ayuda="Número de libreta de quien lo recomendó. Esa persona se hace responsable si hay problemas con un préstamo.">
-        <Entrada value={recomendado} onChange={(e) => setRecomendado(e.target.value)} inputMode="numeric" placeholder="No. de libreta" />
+        <EntradaDigitos valor={recomendado} onCambio={setRecomendado} max={4} placeholder="No. de libreta" />
       </Campo>
       <Campo etiqueta="Notas (opcional)">
-        <Entrada value={notas} onChange={(e) => setNotas(e.target.value)} />
+        <Entrada value={notas} onChange={(e) => setNotas(e.target.value.slice(0, 200))} maxLength={200} />
       </Campo>
       {editando && libreta !== String(inicial?.libreta) && (
         <Aviso tipo="alerta">Va a cambiar el número de libreta. Todo su historial pasará al número nuevo.</Aviso>

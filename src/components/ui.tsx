@@ -1,38 +1,81 @@
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { AlertTriangle, CheckCircle2, Info, X, XCircle, type LucideIcon } from 'lucide-react'
+
+/*
+ * Componentes visuales de la app. Estilo minimalista:
+ * fondo claro, superficies blancas con borde fino, verde solo para lo importante.
+ */
 
 type Variante = 'primario' | 'secundario' | 'peligro' | 'suave' | 'fantasma'
 
 const VARIANTES: Record<Variante, string> = {
-  primario: 'bg-emerald-700 text-white hover:bg-emerald-800 active:bg-emerald-900 shadow-sm',
-  secundario: 'bg-white text-emerald-800 border border-emerald-200 hover:bg-emerald-50',
+  primario: 'bg-emerald-700 text-white hover:bg-emerald-800 active:bg-emerald-900',
+  secundario: 'bg-white text-gray-800 border border-gray-200 hover:bg-gray-50 active:bg-gray-100',
   peligro: 'bg-red-600 text-white hover:bg-red-700',
   suave: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
-  fantasma: 'text-gray-600 hover:bg-gray-100',
+  fantasma: 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
 }
 
 export function Boton({
   variante = 'primario',
   grande,
+  icono: Icono,
   className = '',
+  children,
   ...p
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; grande?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; grande?: boolean; icono?: LucideIcon }) {
   return (
     <button
       type="button"
       {...p}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition disabled:opacity-40 disabled:pointer-events-none cursor-pointer ${
-        grande ? 'px-6 py-4 text-lg' : 'px-4 py-2.5 text-sm'
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer select-none ${
+        grande ? 'h-12 px-6 text-base' : 'h-10 px-4 text-sm'
       } ${VARIANTES[variante]} ${className}`}
-    />
+    >
+      {Icono && <Icono className={grande ? 'size-5' : 'size-4'} strokeWidth={2} />}
+      {children}
+    </button>
   )
 }
 
-export function Tarjeta({ children, className = '', titulo, accion }: { children: ReactNode; className?: string; titulo?: ReactNode; accion?: ReactNode }) {
+/** Botón redondo solo con icono (para cerrar, editar, etc.) */
+export function BotonIcono({ icono: Icono, etiqueta, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { icono: LucideIcon; etiqueta: string }) {
   return (
-    <section className={`tarjeta bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 ${className}`}>
+    <button
+      type="button"
+      aria-label={etiqueta}
+      title={etiqueta}
+      {...p}
+      className={`inline-flex size-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer ${className}`}
+    >
+      <Icono className="size-5" />
+    </button>
+  )
+}
+
+export function Tarjeta({
+  children,
+  className = '',
+  titulo,
+  icono: Icono,
+  accion,
+}: {
+  children: ReactNode
+  className?: string
+  titulo?: ReactNode
+  icono?: LucideIcon
+  accion?: ReactNode
+}) {
+  return (
+    <section className={`tarjeta bg-white rounded-xl border border-gray-200/80 p-4 sm:p-5 ${className}`}>
       {(titulo || accion) && (
-        <div className="flex items-center justify-between gap-3 mb-3">
-          {titulo && <h2 className="text-lg font-bold text-gray-800">{titulo}</h2>}
+        <div className="flex items-center justify-between gap-3 mb-4">
+          {titulo && (
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-gray-900">
+              {Icono && <Icono className="size-[18px] text-gray-400" />}
+              {titulo}
+            </h2>
+          )}
           {accion}
         </div>
       )}
@@ -41,92 +84,146 @@ export function Tarjeta({ children, className = '', titulo, accion }: { children
   )
 }
 
-export function Campo({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: ReactNode; children: ReactNode }) {
+export function Campo({ etiqueta, ayuda, error, children }: { etiqueta: string; ayuda?: ReactNode; error?: string | null; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-sm font-medium text-gray-700 mb-1">{etiqueta}</span>
+      <span className="block text-sm font-medium text-gray-700 mb-1.5">{etiqueta}</span>
       {children}
-      {ayuda && <span className="block text-xs text-gray-500 mt-1">{ayuda}</span>}
+      {error ? <span className="block text-xs text-red-600 mt-1">{error}</span> : ayuda && <span className="block text-xs text-gray-500 mt-1">{ayuda}</span>}
     </label>
   )
 }
 
+const BASE_ENTRADA =
+  'w-full h-11 rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10'
+
 export function Entrada({ className = '', ...p }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...p} className={`${BASE_ENTRADA} ${className}`} />
+}
+
+/** Solo números enteros, con máximo de dígitos (libreta, PIN…). */
+export function EntradaDigitos({
+  valor,
+  onCambio,
+  max,
+  className = '',
+  ...p
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { valor: string; onCambio: (v: string) => void; max: number }) {
   return (
     <input
+      inputMode="numeric"
+      autoComplete="off"
       {...p}
-      className={`w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200 ${className}`}
+      value={valor}
+      maxLength={max}
+      onChange={(e) => onCambio(e.target.value.replace(/\D/g, '').slice(0, max))}
+      className={`${BASE_ENTRADA} tabular-nums ${className}`}
     />
   )
 }
 
-/** Campo de dinero: muestra "Q" a la izquierda y acepta solo números. */
+/** Teléfono de Guatemala: solo 8 números, se muestra como 5555 5555. */
+export function EntradaTelefono({ valor, onCambio, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { valor: string; onCambio: (v: string) => void }) {
+  const digitos = valor.replace(/\D/g, '').slice(0, 8)
+  const mostrado = digitos.length > 4 ? `${digitos.slice(0, 4)} ${digitos.slice(4)}` : digitos
+  return (
+    <input
+      type="tel"
+      inputMode="numeric"
+      autoComplete="tel-national"
+      {...p}
+      value={mostrado}
+      maxLength={9}
+      onChange={(e) => onCambio(e.target.value.replace(/\D/g, '').slice(0, 8))}
+      className={`${BASE_ENTRADA} tabular-nums tracking-wide`}
+    />
+  )
+}
+
+/**
+ * Campo de dinero: muestra "Q", acepta solo números con máximo 2 decimales,
+ * sin negativos y sin cantidades absurdas.
+ */
 export function EntradaQ({
   valor,
   onCambio,
   className = '',
+  grande,
   ...p
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { valor: number | ''; onCambio: (v: number | '') => void }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { valor: number | ''; onCambio: (v: number | '') => void; grande?: boolean }) {
+  const [texto, setTexto] = useState(valor === '' ? '' : String(valor))
+  // Si el valor cambia desde afuera (botones rápidos), actualizar el texto
+  useEffect(() => {
+    const actual = texto === '' ? '' : Number(texto)
+    if (actual !== valor) setTexto(valor === '' ? '' : String(valor))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valor])
+
   return (
     <div className={`relative ${className}`}>
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-semibold">Q</span>
-      <Entrada
-        type="number"
+      <span className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-medium text-gray-400 ${grande ? 'text-xl' : ''}`}>Q</span>
+      <input
+        type="text"
         inputMode="decimal"
-        step="0.01"
-        min="0"
+        autoComplete="off"
         {...p}
-        value={valor}
-        onChange={(e) => onCambio(e.target.value === '' ? '' : Number(e.target.value))}
+        value={texto}
+        onChange={(e) => {
+          let t = e.target.value.replace(',', '.').replace(/[^\d.]/g, '')
+          const [ent, ...resto] = t.split('.')
+          t = resto.length ? `${ent.slice(0, 6)}.${resto.join('').slice(0, 2)}` : ent.slice(0, 6)
+          setTexto(t)
+          onCambio(t === '' || t === '.' ? '' : Number(t))
+        }}
         onFocus={(e) => e.target.select()}
-        className="pl-8 tabular-nums"
+        className={`${BASE_ENTRADA} tabular-nums ${grande ? '!h-14 !text-2xl font-semibold pl-9' : 'pl-8'}`}
       />
     </div>
   )
 }
 
 export function Selector({ className = '', ...p }: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      {...p}
-      className={`w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200 ${className}`}
-    />
-  )
+  return <select {...p} className={`${BASE_ENTRADA} pr-8 cursor-pointer ${className}`} />
 }
 
 export function Casilla({ marcado, onCambio, children, detalle }: { marcado: boolean; onCambio: (v: boolean) => void; children: ReactNode; detalle?: ReactNode }) {
   return (
     <label
-      className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer select-none transition ${
-        marcado ? 'border-emerald-500 bg-emerald-50' : 'border-gray-200 bg-white hover:bg-gray-50'
+      className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 cursor-pointer select-none transition-colors ${
+        marcado ? 'border-emerald-600/60 bg-emerald-50/60' : 'border-gray-200 bg-white hover:bg-gray-50'
       }`}
     >
-      <input type="checkbox" checked={marcado} onChange={(e) => onCambio(e.target.checked)} className="size-5 accent-emerald-700" />
-      <span className="flex-1 font-medium">{children}</span>
-      {detalle && <span className="text-sm text-gray-600 tabular-nums">{detalle}</span>}
+      <input type="checkbox" checked={marcado} onChange={(e) => onCambio(e.target.checked)} className="size-[18px] accent-emerald-700" />
+      <span className="flex-1 text-[15px] text-gray-800">{children}</span>
+      {detalle && <span className="text-sm text-gray-500 tabular-nums">{detalle}</span>}
     </label>
   )
 }
 
 export function Insignia({ color = 'gris', children }: { color?: 'verde' | 'rojo' | 'amarillo' | 'gris' | 'azul'; children: ReactNode }) {
   const c = {
-    verde: 'bg-emerald-100 text-emerald-800',
-    rojo: 'bg-red-100 text-red-800',
-    amarillo: 'bg-amber-100 text-amber-800',
-    gris: 'bg-gray-100 text-gray-700',
-    azul: 'bg-sky-100 text-sky-800',
+    verde: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    rojo: 'bg-red-50 text-red-700 ring-red-600/20',
+    amarillo: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+    gris: 'bg-gray-50 text-gray-600 ring-gray-500/20',
+    azul: 'bg-sky-50 text-sky-700 ring-sky-600/20',
   }[color]
-  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${c}`}>{children}</span>
+  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap ${c}`}>{children}</span>
 }
 
 export function Aviso({ tipo = 'info', children }: { tipo?: 'info' | 'alerta' | 'error' | 'ok'; children: ReactNode }) {
-  const c = {
-    info: 'bg-sky-50 border-sky-200 text-sky-900',
-    alerta: 'bg-amber-50 border-amber-200 text-amber-900',
-    error: 'bg-red-50 border-red-200 text-red-900',
-    ok: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+  const { c, I } = {
+    info: { c: 'bg-sky-50/70 border-sky-200/70 text-sky-900', I: Info },
+    alerta: { c: 'bg-amber-50/70 border-amber-200/70 text-amber-900', I: AlertTriangle },
+    error: { c: 'bg-red-50/70 border-red-200/70 text-red-900', I: XCircle },
+    ok: { c: 'bg-emerald-50/70 border-emerald-200/70 text-emerald-900', I: CheckCircle2 },
   }[tipo]
-  return <div className={`rounded-xl border px-4 py-3 text-sm ${c}`}>{children}</div>
+  return (
+    <div className={`flex gap-2.5 rounded-lg border px-3.5 py-3 text-sm ${c}`}>
+      <I className="size-[18px] shrink-0 mt-px opacity-70" />
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  )
 }
 
 export function Modal({ abierto, onCerrar, titulo, children, ancho = 'max-w-lg' }: { abierto: boolean; onCerrar: () => void; titulo: string; children: ReactNode; ancho?: string }) {
@@ -138,18 +235,16 @@ export function Modal({ abierto, onCerrar, titulo, children, ancho = 'max-w-lg' 
   }, [abierto, onCerrar])
   if (!abierto) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" onMouseDown={onCerrar}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-gray-900/30 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={onCerrar}>
       <div
-        className={`w-full ${ancho} max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl`}
+        className={`w-full ${ancho} max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl bg-white p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl`}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold">{titulo}</h2>
-          <button onClick={onCerrar} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 cursor-pointer" aria-label="Cerrar">
-            ✕
-          </button>
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-lg font-semibold text-gray-900">{titulo}</h2>
+          <BotonIcono icono={X} etiqueta="Cerrar" onClick={onCerrar} className="-mr-2" />
         </div>
         {children}
       </div>
@@ -159,23 +254,37 @@ export function Modal({ abierto, onCerrar, titulo, children, ancho = 'max-w-lg' 
 
 export function Dato({ etiqueta, valor, fuerte, color }: { etiqueta: string; valor: ReactNode; fuerte?: boolean; color?: string }) {
   return (
-    <div className="rounded-xl bg-gray-50 px-3 py-2">
+    <div className="rounded-lg bg-gray-50 px-3.5 py-3">
       <div className="text-xs text-gray-500">{etiqueta}</div>
-      <div className={`tabular-nums ${fuerte ? 'text-xl font-bold' : 'font-semibold'} ${color ?? ''}`}>{valor}</div>
+      <div className={`mt-0.5 tabular-nums ${fuerte ? 'text-lg font-semibold' : 'font-medium'} ${color ?? 'text-gray-900'}`}>{valor}</div>
     </div>
   )
 }
 
 export function Vacio({ children }: { children: ReactNode }) {
-  return <div className="text-center text-gray-500 py-8">{children}</div>
+  return <div className="text-center text-sm text-gray-500 py-10">{children}</div>
 }
 
-/** Pequeño mensaje flotante de confirmación */
+/** Mensaje flotante de confirmación */
 export function Toast({ mensaje }: { mensaje: string | null }) {
   if (!mensaje) return null
   return (
-    <div className="no-imprimir fixed sobre-nav mb-3 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-gray-900 text-white px-5 py-3 shadow-lg text-sm font-medium">
-      {mensaje}
+    <div className="no-imprimir fixed sobre-nav mb-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-gray-900 text-white pl-3 pr-4 py-2.5 shadow-lg text-sm font-medium max-w-[92vw]">
+      <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
+      <span className="truncate">{mensaje}</span>
+    </div>
+  )
+}
+
+/** Título de página con descripción y acciones a la derecha */
+export function Encabezado({ titulo, descripcion, children }: { titulo: ReactNode; descripcion?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end gap-3 mb-1">
+      <div className="flex-1 min-w-48">
+        <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{titulo}</h1>
+        {descripcion && <p className="text-sm text-gray-500 mt-0.5">{descripcion}</p>}
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { useToast } from '../lib/hooks'
 import { fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, q, sumar } from '../lib/formato'
 import { esFechaMovida, numeroSemana, ordenarSesiones, sesionSugerida } from '../lib/sesiones'
 import { Aviso, Boton, Insignia, Modal, Selector, Tarjeta, Toast } from '../components/ui'
+import { ArrowRight, CalendarDays, Hash, Lock, LockOpen, Search, UserPlus } from 'lucide-react'
 import PanelPersona from '../components/PanelPersona'
 import FormPersona from '../components/FormPersona'
 
@@ -81,13 +82,13 @@ export default function Asistencia() {
   const cancelada = sesion.estado === 'cancelada'
 
   return (
-    <div className="space-y-4">
-      {/* Encabezado de la sesión */}
+    <div className="space-y-5">
+      {/* Encabezado de la reunión */}
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-60">
-          <p className="text-sm text-gray-500">Reunión · Semana {numeroSemana(sesiones, sesion)}</p>
-          <h2 className="text-2xl font-bold">{fechaLarga(sesion.fecha)}</h2>
-          <div className="flex flex-wrap gap-2 mt-1">
+          <p className="text-sm text-gray-500">Reunión · semana {numeroSemana(sesiones, sesion)}</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{fechaLarga(sesion.fecha)}</h1>
+          <div className="flex flex-wrap gap-1.5 mt-2 empty:hidden">
             {sesion.fecha === hoyISO() && <Insignia color="verde">Hoy</Insignia>}
             {esFechaMovida(sesion) && <Insignia color="amarillo">Movida del {fechaMedia(sesion.fechaOriginal)}</Insignia>}
             {sesion.estado === 'cerrada' && <Insignia color="gris">Día cerrado</Insignia>}
@@ -95,7 +96,8 @@ export default function Asistencia() {
             {sesion.nota && <Insignia color="azul">{sesion.nota}</Insignia>}
           </div>
         </div>
-        <div className="w-full sm:w-72">
+        <div className="relative w-full sm:w-64">
+          <CalendarDays className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
           <Selector
             value={sesionId ?? ''}
             onChange={(e) => {
@@ -103,11 +105,12 @@ export default function Asistencia() {
               setSeleccion(null)
             }}
             aria-label="Cambiar fecha de reunión"
+            className="pl-9 text-sm"
           >
             {ordenadas.map((s, i) => (
               <option key={s.id} value={s.id}>
                 {String(i + 1).padStart(2, '0')} · {fechaMedia(s.fecha)} {s.fecha.slice(0, 4)}
-                {s.estado === 'cancelada' ? ' (cancelada)' : s.estado === 'cerrada' ? ' ✓' : ''}
+                {s.estado === 'cancelada' ? ' (cancelada)' : s.estado === 'cerrada' ? ' · cerrada' : ''}
                 {esFechaMovida(s) ? ' *' : ''}
               </option>
             ))}
@@ -118,27 +121,28 @@ export default function Asistencia() {
       {cancelada ? (
         <Aviso tipo="alerta">Esta reunión fue cancelada. Elija otra fecha arriba o cámbiela en Calendario.</Aviso>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        <div className="grid gap-5 lg:grid-cols-[1fr_340px] items-start">
           {/* Columna principal */}
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             {seleccion == null || !mapa.get(seleccion) ? (
-              <Tarjeta>
-                <form onSubmit={buscar}>
+              <Tarjeta className="!py-10 sm:!py-14">
+                <form onSubmit={buscar} className="max-w-sm mx-auto">
                   <label className="block text-center">
-                    <span className="block text-lg font-semibold text-gray-700 mb-3">
-                      {porNombre ? 'Escriba el nombre' : 'Número de libreta'}
-                    </span>
+                    <span className="block text-sm font-medium text-gray-500 mb-3">{porNombre ? 'Nombre del ahorrador' : 'Número de libreta'}</span>
                     <input
                       ref={buscador}
                       autoFocus
                       value={texto}
-                      onChange={(e) => setTexto(e.target.value)}
+                      onChange={(e) => setTexto(porNombre ? e.target.value.slice(0, 60) : e.target.value.replace(/\D/g, '').slice(0, 4))}
                       inputMode={porNombre ? 'text' : 'numeric'}
-                      placeholder={porNombre ? 'Ej. Rosa' : 'Ej. 15'}
-                      className="w-full max-w-sm mx-auto block rounded-2xl border-2 border-emerald-600 bg-white px-4 py-4 text-center text-4xl font-bold tabular-nums outline-none focus:ring-4 focus:ring-emerald-200"
+                      autoComplete="off"
+                      placeholder={porNombre ? 'Ej. Rosa' : '0'}
+                      className={`w-full rounded-xl border border-gray-200 bg-gray-50/50 px-4 text-center font-semibold tabular-nums text-gray-900 placeholder:text-gray-300 outline-none transition focus:bg-white focus:border-emerald-600 focus:ring-4 focus:ring-emerald-600/10 ${
+                        porNombre ? 'h-16 text-2xl' : 'h-20 text-5xl tracking-tight'
+                      }`}
                     />
                   </label>
-                  <div className="text-center mt-2">
+                  <div className="text-center mt-3">
                     <button
                       type="button"
                       onClick={() => {
@@ -146,66 +150,73 @@ export default function Asistencia() {
                         setTexto('')
                         enfocar()
                       }}
-                      className="text-sm text-emerald-700 underline cursor-pointer"
+                      className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 cursor-pointer"
                     >
-                      {porNombre ? 'Buscar por número de libreta' : '¿No sabe el número? Buscar por nombre'}
+                      {porNombre ? <Hash className="size-3.5" /> : <Search className="size-3.5" />}
+                      {porNombre ? 'Buscar por número de libreta' : 'Buscar por nombre'}
                     </button>
                   </div>
 
                   {/* Vista previa */}
-                  <div className="mt-4 max-w-md mx-auto">
+                  <div className="mt-6 space-y-2">
                     {encontrada && (
                       <button
                         type="submit"
-                        className="w-full rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-left hover:bg-emerald-100 cursor-pointer"
+                        className="group w-full flex items-center gap-3 rounded-xl border border-emerald-600/30 bg-emerald-50/60 px-4 py-3.5 text-left hover:bg-emerald-50 cursor-pointer transition-colors"
                       >
-                        <span className="text-sm text-emerald-700">Libreta {encontrada.libreta}</span>
-                        <span className="block text-xl font-bold">{encontrada.nombre}</span>
-                        <span className="text-sm text-emerald-700">Presione Enter o toque aquí ➜</span>
+                        <span className="grid size-10 place-items-center rounded-lg bg-white text-sm font-semibold text-emerald-800 ring-1 ring-emerald-600/20 tabular-nums">
+                          {encontrada.libreta}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block truncate font-semibold text-gray-900">{encontrada.nombre}</span>
+                          <span className="text-xs text-gray-500">{encontrada.activo ? 'Presione Enter para continuar' : 'Retirado'}</span>
+                        </span>
+                        <ArrowRight className="size-5 text-emerald-700 transition-transform group-hover:translate-x-0.5" />
                       </button>
                     )}
                     {esNumero && !encontrada && (
                       <Aviso tipo="alerta">
                         No hay nadie con la libreta <b>{num}</b>.
                         {esAdmin && (
-                          <Boton variante="secundario" className="mt-2 w-full" onClick={() => setNuevaLibreta(num)}>
-                            + Inscribir persona nueva con libreta {num}
+                          <Boton variante="secundario" icono={UserPlus} className="mt-3 w-full" onClick={() => setNuevaLibreta(num)}>
+                            Inscribir con la libreta {num}
                           </Boton>
                         )}
                       </Aviso>
                     )}
                     {coincidencias.length > 0 && (
-                      <ul className="divide-y rounded-xl border bg-white">
+                      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white overflow-hidden">
                         {coincidencias.map((p) => (
                           <li key={p.libreta}>
                             <button
                               type="button"
                               onClick={() => abrir(p.libreta)}
-                              className="w-full px-4 py-3 text-left hover:bg-emerald-50 flex items-center gap-3 cursor-pointer"
+                              className="w-full px-3 py-2.5 text-left hover:bg-gray-50 flex items-center gap-3 cursor-pointer"
                             >
-                              <span className="w-12 text-center rounded-lg bg-emerald-100 text-emerald-800 font-bold py-1">{p.libreta}</span>
-                              <span className="font-medium">{p.nombre}</span>
+                              <span className="grid size-8 place-items-center rounded-md bg-gray-100 text-xs font-semibold text-gray-700 tabular-nums">{p.libreta}</span>
+                              <span className="flex-1 truncate text-[15px] text-gray-900">{p.nombre}</span>
+                              <ArrowRight className="size-4 text-gray-300" />
                             </button>
                           </li>
                         ))}
                       </ul>
                     )}
-                    {!porNombre && texto.trim() !== '' && !esNumero && coincidencias.length === 0 && (
-                      <Aviso>Escriba solo el número de libreta, o toque “Buscar por nombre”.</Aviso>
-                    )}
+                    {porNombre && texto.trim().length > 1 && coincidencias.length === 0 && <p className="text-center text-sm text-gray-500">Nadie con ese nombre.</p>}
                   </div>
                 </form>
                 {personas.length === 0 && (
-                  <Aviso tipo="info">
-                    Todavía no hay ahorradores inscritos.{' '}
-                    {esAdmin ? (
-                      <Link to="/ahorradores" className="underline font-semibold">
-                        Ir a inscribirlos
-                      </Link>
-                    ) : (
-                      'Pida al administrador que los inscriba.'
-                    )}
-                  </Aviso>
+                  <div className="max-w-sm mx-auto mt-6">
+                    <Aviso tipo="info">
+                      Todavía no hay ahorradores inscritos.{' '}
+                      {esAdmin ? (
+                        <Link to="/ahorradores" className="underline font-medium">
+                          Ir a inscribirlos
+                        </Link>
+                      ) : (
+                        'Pida al administrador que los inscriba.'
+                      )}
+                    </Aviso>
+                  </div>
                 )}
               </Tarjeta>
             ) : (
@@ -224,60 +235,66 @@ export default function Asistencia() {
           </div>
 
           {/* Columna lateral: resumen del día */}
-          <div className="space-y-4">
+          <div className="space-y-4 lg:sticky lg:top-8">
             <Tarjeta>
               <div className="flex items-baseline justify-between">
-                <h3 className="font-bold text-gray-800">Han llegado</h3>
-                <span className="text-2xl font-bold text-emerald-700 tabular-nums">
-                  {asistencias.length}
-                  <span className="text-base text-gray-400"> / {activos.length}</span>
+                <span className="text-sm text-gray-500">Han llegado</span>
+                <span className="tabular-nums">
+                  <span className="text-2xl font-semibold text-gray-900">{asistencias.length}</span>
+                  <span className="text-sm text-gray-400"> de {activos.length}</span>
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-gray-100 mt-2 overflow-hidden">
-                <div className="h-full bg-emerald-600 transition-all" style={{ width: `${activos.length ? (asistencias.length / activos.length) * 100 : 0}%` }} />
+              <div className="h-1.5 rounded-full bg-gray-100 mt-3 overflow-hidden">
+                <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${activos.length ? (asistencias.length / activos.length) * 100 : 0}%` }} />
               </div>
-              <dl className="mt-4 grid grid-cols-2 gap-y-1 text-sm">
-                <dt className="text-gray-500">Ahorro</dt>
-                <dd className="num">{q(totales.ahorro)}</dd>
-                <dt className="text-gray-500">Caja chica</dt>
-                <dd className="num">{q(totales.cajaChica)}</dd>
-                <dt className="text-gray-500">Rifa</dt>
-                <dd className="num">{q(totales.rifa)}</dd>
-                <dt className="text-gray-500">Multas</dt>
-                <dd className="num">{q(totales.multas)}</dd>
-                <dt className="text-gray-500">Intereses</dt>
-                <dd className="num">{q(totales.intereses)}</dd>
-                <dt className="text-gray-500">Abonos a préstamos</dt>
-                <dd className="num">{q(totales.abonos)}</dd>
-                <dt className="font-bold border-t pt-2 mt-1">Total recibido</dt>
-                <dd className="num font-bold border-t pt-2 mt-1 text-emerald-700 text-base">{q(totalDia)}</dd>
+              <dl className="mt-5 space-y-2 text-sm">
+                {(
+                  [
+                    ['Ahorro', totales.ahorro],
+                    ['Caja chica', totales.cajaChica],
+                    ['Rifa', totales.rifa],
+                    ['Multas', totales.multas],
+                    ['Intereses', totales.intereses],
+                    ['Abonos a préstamos', totales.abonos],
+                  ] as [string, number][]
+                ).map(([t, v]) => (
+                  <div key={t} className="flex justify-between">
+                    <dt className="text-gray-500">{t}</dt>
+                    <dd className={`num ${v ? 'text-gray-900' : 'text-gray-300'}`}>{q(v)}</dd>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t border-gray-100 pt-3 mt-3">
+                  <dt className="font-medium text-gray-900">Total recibido</dt>
+                  <dd className="num text-base font-semibold text-emerald-700">{q(totalDia)}</dd>
+                </div>
               </dl>
               {esAdmin && (
-                <Boton variante={sesion.estado === 'cerrada' ? 'secundario' : 'suave'} className="w-full mt-4" onClick={() => setCerrando(true)}>
+                <Boton variante="secundario" icono={sesion.estado === 'cerrada' ? LockOpen : Lock} className="w-full mt-5" onClick={() => setCerrando(true)}>
                   {sesion.estado === 'cerrada' ? 'Reabrir el día' : 'Cerrar el día'}
                 </Boton>
               )}
             </Tarjeta>
 
-            <Tarjeta titulo="Registrados">
+            <Tarjeta titulo="Registrados" accion={<span className="text-xs text-gray-400">más reciente arriba</span>}>
               {registrados.length === 0 ? (
-                <p className="text-sm text-gray-500">Nadie todavía.</p>
+                <p className="text-sm text-gray-400">Nadie todavía.</p>
               ) : (
-                <ul className="divide-y -mx-2 max-h-[420px] overflow-y-auto">
+                <ul className="-mx-2 max-h-[420px] overflow-y-auto">
                   {registrados.map((a) => (
                     <li key={a.id}>
                       <button
                         onClick={() => setSeleccion(a.libreta)}
                         className="w-full px-2 py-2 flex items-center gap-3 text-left hover:bg-gray-50 rounded-lg cursor-pointer"
                       >
-                        <span className="w-10 text-center rounded-md bg-gray-100 text-sm font-bold">{a.libreta}</span>
+                        <span className="grid size-8 place-items-center rounded-md bg-gray-100 text-xs font-semibold text-gray-700 tabular-nums">{a.libreta}</span>
                         <span className="flex-1 min-w-0">
-                          <span className="block truncate text-sm font-medium">{mapa.get(a.libreta)?.nombre ?? '¿?'}</span>
-                          <span className="text-xs text-gray-500">
-                            {a.hora || '—'} {a.tarde && <span className="text-amber-700">· tarde</span>}
+                          <span className="block truncate text-sm text-gray-900">{mapa.get(a.libreta)?.nombre ?? '¿?'}</span>
+                          <span className="text-xs text-gray-400">
+                            {a.hora || 'sin hora'}
+                            {a.tarde && <span className="text-amber-600"> · tarde</span>}
                           </span>
                         </span>
-                        <span className="text-sm font-semibold tabular-nums">{q(a.ahorro)}</span>
+                        <span className="text-sm font-medium tabular-nums text-gray-900">{q(a.ahorro)}</span>
                       </button>
                     </li>
                   ))}

@@ -9,9 +9,10 @@ import { useAjustes } from '../lib/contexto'
 import { descargarPDF } from '../lib/pdf'
 import { exportarExcel } from '../lib/respaldo'
 import Exportar from '../components/Exportar'
+import { FileUp, Search, UserPlus } from 'lucide-react'
 import { estadoPrestamo } from '../lib/prestamos'
 import { leerListadoExcel } from '../lib/respaldo'
-import { Aviso, Boton, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio } from '../components/ui'
+import { Aviso, Boton, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio } from '../components/ui'
 import FormPersona from '../components/FormPersona'
 
 export default function Ahorradores() {
@@ -110,26 +111,25 @@ export default function Ahorradores() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1">
-          <h2 className="text-2xl font-bold">Ahorradores</h2>
-          <p className="text-sm text-gray-500">{totalActivos} activos</p>
-        </div>
+      <Encabezado titulo="Ahorradores" descripcion={`${totalActivos} activos`}>
         <Exportar pdf={pdf} excel={excel} />
         {esAdmin && (
           <>
-            <Boton variante="secundario" onClick={() => setImportar(true)}>
-              📥 Importar desde Excel
+            <Boton variante="secundario" icono={FileUp} onClick={() => setImportar(true)}>
+              Importar desde Excel
             </Boton>
-            <Boton onClick={() => setNueva(true)}>+ Inscribir</Boton>
+            <Boton icono={UserPlus} onClick={() => setNueva(true)}>Inscribir</Boton>
           </>
         )}
-      </div>
+      </Encabezado>
 
       <Tarjeta>
-        <div className="flex flex-wrap gap-3 mb-3">
-          <Entrada value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por número o nombre…" className="flex-1 min-w-48" />
-          <label className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <div className="relative flex-1 min-w-48">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+            <Entrada value={buscar} onChange={(e) => setBuscar(e.target.value.slice(0, 60))} placeholder="Buscar por número o nombre" className="pl-9" />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-gray-600">
             <input type="checkbox" checked={verRetirados} onChange={(e) => setVerRetirados(e.target.checked)} className="size-4 accent-emerald-700" />
             Ver retirados
           </label>

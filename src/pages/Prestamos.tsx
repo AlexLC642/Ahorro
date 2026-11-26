@@ -8,8 +8,9 @@ import { fechaCorta, hoyISO, q, sumar } from '../lib/formato'
 import { descargarPDF } from '../lib/pdf'
 import { exportarExcel } from '../lib/respaldo'
 import Exportar from '../components/Exportar'
+import { Plus } from 'lucide-react'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
-import { Boton, Dato, Insignia, Modal, Selector, Tarjeta, Toast, Vacio } from '../components/ui'
+import { Boton, Dato, Encabezado, Insignia, Modal, Selector, Tarjeta, Toast, Vacio } from '../components/ui'
 import { FormPrestamo, numeroPrestamo } from '../components/Prestamo'
 
 type Filtro = 'activos' | 'atrasados' | 'pagados' | 'todos'
@@ -142,11 +143,14 @@ export default function Prestamos() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-2xl font-bold flex-1">Préstamos</h2>
+      <Encabezado titulo="Préstamos" descripcion="Caja Chica y Caja Grande">
         <Exportar pdf={pdf} excel={excel} />
-        {esAdmin && <Boton onClick={() => setNuevo(true)}>+ Nuevo préstamo</Boton>}
-      </div>
+        {esAdmin && (
+          <Boton icono={Plus} onClick={() => setNuevo(true)}>
+            Nuevo préstamo
+          </Boton>
+        )}
+      </Encabezado>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Dato etiqueta="Préstamos activos" valor={activos.length} fuerte />
@@ -161,8 +165,8 @@ export default function Prestamos() {
             <button
               key={f}
               onClick={() => setFiltro(f)}
-              className={`rounded-full px-4 py-1.5 text-sm font-semibold capitalize cursor-pointer ${
-                filtro === f ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              className={`h-9 rounded-lg px-3.5 text-sm font-medium capitalize cursor-pointer transition-colors ${
+                filtro === f ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
               }`}
             >
               {f === 'pagados' ? 'Pagados / cerrados' : f}

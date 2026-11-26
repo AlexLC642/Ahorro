@@ -1,11 +1,12 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
 @theme {
-  --font-sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 @layer base {
-  /* Tailwind v4 usa el color del texto para los bordes; aquí los dejamos grises suaves */
+  /* Bordes grises suaves por defecto (Tailwind v4 usa el color del texto) */
   *,
   ::after,
   ::before {
@@ -13,11 +14,11 @@
   }
 }
 
-/* Alto de la barra de pestañas de abajo (solo en celular) */
+/* Alto de la barra de pestañas de abajo (celular y tablet) */
 :root {
   --nav-h: 0px;
 }
-@media (max-width: 639px) {
+@media (max-width: 1023px) {
   :root {
     --nav-h: calc(4rem + env(safe-area-inset-bottom));
   }
@@ -26,12 +27,14 @@
 html {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation; /* sin zoom por doble toque, como app nativa */
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
-  background: #f4f7f5;
-  color: #1c2a24;
+  background: #f7f7f5;
+  color: var(--color-gray-900);
   overscroll-behavior-y: contain;
+  font-feature-settings: 'cv11', 'ss01';
 }
 
 /* Elementos fijos abajo que deben quedar arriba de la barra de pestañas */
@@ -49,17 +52,21 @@ input[type='number'] {
   -moz-appearance: textfield;
 }
 
+/* Tablas: limpias, con encabezado discreto */
 .tabla {
   @apply w-full text-sm border-collapse;
 }
 .tabla th {
-  @apply bg-emerald-50 text-emerald-900 font-semibold text-left px-3 py-2 border-b border-emerald-100 whitespace-nowrap;
+  @apply text-xs font-medium text-gray-500 text-left px-3 py-2.5 border-b border-gray-200 whitespace-nowrap;
 }
 .tabla td {
-  @apply px-3 py-2 border-b border-gray-100;
+  @apply px-3 py-2.5 border-b border-gray-100;
 }
-.tabla tr:hover td {
-  @apply bg-gray-50;
+.tabla tbody tr:hover td {
+  @apply bg-gray-50/70;
+}
+.tabla tfoot td {
+  @apply border-b-0 border-t border-gray-200 bg-gray-50/70;
 }
 .num {
   @apply text-right tabular-nums whitespace-nowrap;
@@ -86,16 +93,6 @@ input[type='number'] {
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;
-  }
-  .tabla th,
-  .tabla td {
-    border: 1px solid #999;
-    padding: 3px 6px;
-  }
-  .tabla th {
-    background: #eee !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
   }
 }
 .solo-imprimir {

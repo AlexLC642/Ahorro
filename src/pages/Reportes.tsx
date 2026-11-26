@@ -9,7 +9,7 @@ import { exportarExcel } from '../lib/respaldo'
 import { calcularCierre } from '../lib/cierre'
 import { descargarPDF } from '../lib/pdf'
 import { cargarDatos, listadoSemana, periodoActual, periodosDelCiclo, resumenPeriodo, type Datos } from '../lib/reportes'
-import { Boton, Dato, Entrada, Selector, Tarjeta, Vacio } from '../components/ui'
+import { Boton, Dato, Encabezado, Entrada, Selector, Tarjeta, Vacio } from '../components/ui'
 import Exportar from '../components/Exportar'
 
 type Vista = 'semana' | 'mes' | 'cierre' | 'historial'
@@ -28,14 +28,14 @@ export default function Reportes() {
 
   return (
     <div className="space-y-4">
-      <div className="no-imprimir flex flex-wrap items-center gap-2">
-        <h2 className="text-2xl font-bold flex-1">Reportes</h2>
-        <div className="flex flex-wrap rounded-xl bg-gray-100 p-1">
+      <Encabezado titulo="Reportes" descripcion="Todo se puede descargar en PDF o Excel" />
+      <div className="no-imprimir -mx-4 sm:mx-0 overflow-x-auto px-4 sm:px-0">
+        <div className="inline-flex rounded-lg bg-gray-100 p-1">
           {VISTAS.map(([v, t]) => (
             <button
               key={v}
               onClick={() => setVista(v)}
-              className={`rounded-lg px-3 sm:px-4 py-2 text-sm font-semibold cursor-pointer ${vista === v ? 'bg-white shadow text-emerald-800' : 'text-gray-600'}`}
+              className={`whitespace-nowrap rounded-md px-3 sm:px-4 py-1.5 text-sm font-medium cursor-pointer transition-colors ${vista === v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
             >
               {t}
             </button>

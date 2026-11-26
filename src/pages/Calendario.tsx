@@ -8,7 +8,7 @@ import { exportarExcel } from '../lib/respaldo'
 import Exportar from '../components/Exportar'
 import { fechaCorta, fechaLarga, hoyISO, NOMBRE_DIA, deISO } from '../lib/formato'
 import { esFechaMovida, ordenarSesiones } from '../lib/sesiones'
-import { Aviso, Boton, Campo, Entrada, Insignia, Modal, Tarjeta, Toast } from '../components/ui'
+import { Aviso, Boton, Campo, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast } from '../components/ui'
 
 export default function Calendario() {
   const [toast, mostrar] = useToast()
@@ -72,15 +72,9 @@ export default function Calendario() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex-1 min-w-60">
-          <h2 className="text-2xl font-bold">Calendario de reuniones</h2>
-          <p className="text-sm text-gray-500">
-            Las reuniones son los viernes. Si un viernes es feriado (Semana Santa, 15 de septiembre, etc.), toque <b>Cambiar día</b> para pasarla a otra fecha.
-          </p>
-        </div>
+      <Encabezado titulo="Calendario" descripcion={<>Reuniones los viernes. Si cae en feriado, toque <b className="font-medium text-gray-700">Cambiar día</b>.</>}>
         <Exportar pdf={pdf} excel={excel} />
-      </div>
+      </Encabezado>
 
       <Tarjeta>
         <div className="overflow-x-auto -mx-4 sm:mx-0">

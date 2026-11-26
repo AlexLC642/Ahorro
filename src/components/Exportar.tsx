@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useToast } from '../lib/hooks'
 import { Boton, Toast } from './ui'
+import { FileSpreadsheet, FileText } from 'lucide-react'
 
 /** Botones "PDF" y "Excel" con aviso mientras se genera el archivo. */
 export default function Exportar({ pdf, excel }: { pdf?: () => Promise<void>; excel?: () => Promise<void> }) {
@@ -20,13 +21,13 @@ export default function Exportar({ pdf, excel }: { pdf?: () => Promise<void>; ex
   return (
     <>
       {pdf && (
-        <Boton variante="secundario" disabled={!!ocupado} onClick={() => correr('PDF', pdf)}>
-          {ocupado === 'PDF' ? 'Generando…' : '📄 PDF'}
+        <Boton variante="secundario" icono={FileText} disabled={!!ocupado} onClick={() => correr('PDF', pdf)}>
+          {ocupado === 'PDF' ? 'Generando…' : 'PDF'}
         </Boton>
       )}
       {excel && (
-        <Boton variante="secundario" disabled={!!ocupado} onClick={() => correr('Excel', excel)}>
-          {ocupado === 'Excel' ? 'Generando…' : '📗 Excel'}
+        <Boton variante="secundario" icono={FileSpreadsheet} disabled={!!ocupado} onClick={() => correr('Excel', excel)}>
+          {ocupado === 'Excel' ? 'Generando…' : 'Excel'}
         </Boton>
       )}
       <Toast mensaje={toast} />

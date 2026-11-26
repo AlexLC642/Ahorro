@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { useAdmin } from '../lib/contexto'
@@ -6,7 +6,8 @@ import { validarMonto } from '../lib/validar'
 import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta } from '../db'
 import { fechaCorta, fechaMedia, horaActual, hoyISO, q, redondear, sumar, sumarDias } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
-import { Aviso, Boton, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
+import { Aviso, Boton, BotonIcono, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
+import { ArrowUpRight, Check, CircleAlert, Clock, HandCoins, History, Phone, PiggyBank, X } from 'lucide-react'
 
 /** Multas que se generan en el mismo registro del día (se recalculan al guardar). */
 const AUTO: TipoMulta[] = ['tarde', 'sin_libreta', 'perdida_libreta', 'no_ahorro', 'no_asistio']
@@ -92,6 +93,10 @@ function Formulario({
     return r
   })
   const [guardando, setGuardando] = useState(false)
+  // Al abrir a una persona, mostrar el panel desde arriba
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [])
   const [error, setError] = useState<string | null>(null)
 
   // ---- Cálculos ----
@@ -220,84 +225,92 @@ function Formulario({
       if (pagoP && activos.some((p) => (Number(pagoP[p.id!]?.abono) || 0) >= estadoPrestamo(p, pagos, sesion.fecha).saldo - 0.001 && (Number(pagoP[p.id!]?.abono) || 0) > 0))
         await anotar('prestamo', `${persona.nombre} terminó de pagar un préstamo`, { libreta: persona.libreta })
 
-      onListo(`✓ ${persona.nombre} · recibido ${q(total)}`)
+      onListo(`${persona.nombre} · recibido ${q(total)}`)
     } catch (err) {
       setError(`No se pudo guardar: ${(err as Error).message}`)
       setGuardando(false)
     }
   }
 
+  const deuda = sumar(activos, (p) => estadoPrestamo(p, pagos, sesion.fecha).saldo)
+  // En computadora el cursor va directo al ahorro; en celular no, para que se vea primero quién es
+  const conTeclado = typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
+  const multasPendTotal = sumar(pendientes, (m) => m.monto)
+  const chip = (activo: boolean) =>
+    `h-11 min-w-[4.5rem] rounded-lg border px-3 text-[15px] font-medium tabular-nums transition-colors cursor-pointer ${
+      activo ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-800 hover:border-gray-300 hover:bg-gray-50'
+    }`
+
   return (
     <form onSubmit={guardar} className="space-y-4">
+      {/* Quién es */}
       <Tarjeta>
         <div className="flex items-start gap-4">
-          <div className="rounded-2xl bg-emerald-700 text-white px-4 py-3 text-center">
-            <div className="text-xs opacity-80">Libreta</div>
-            <div className="text-3xl font-bold leading-none tabular-nums">{persona.libreta}</div>
+          <div className="grid size-14 shrink-0 place-items-center rounded-xl bg-emerald-50 ring-1 ring-emerald-600/15">
+            <div className="text-center leading-none">
+              <div className="text-[10px] font-medium uppercase tracking-wide text-emerald-700/70">Libreta</div>
+              <div className="mt-0.5 text-xl font-semibold tabular-nums text-emerald-800">{persona.libreta}</div>
+            </div>
           </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="text-2xl font-bold leading-tight">{persona.nombre}</h2>
-            <div className="flex flex-wrap gap-2 mt-1 text-sm text-gray-600">
-              {persona.telefono && <span>📞 {persona.telefono}</span>}
-              {hora && <span>🕑 Llegó {hora}</span>}
+          <div className="flex-1 min-w-0 pt-0.5">
+            <h2 className="text-xl font-semibold tracking-tight text-gray-900 truncate">{persona.nombre}</h2>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-gray-500">
+              {persona.telefono && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="size-3.5" />
+                  {persona.telefono}
+                </span>
+              )}
+              {hora && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="size-3.5" />
+                  Llegó {hora}
+                </span>
+              )}
               {!persona.activo && <Insignia color="rojo">Retirado</Insignia>}
             </div>
           </div>
-          <Boton variante="fantasma" onClick={() => onListo()} aria-label="Cerrar">
-            ✕
-          </Boton>
+          <BotonIcono icono={X} etiqueta="Cerrar" onClick={() => onListo()} className="-mr-2 -mt-1" />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-4">
-          <Dato etiqueta="Lleva ahorrado" valor={q(totalAhorrado)} />
-          <Dato
-            etiqueta="Debe en préstamos"
-            valor={q(sumar(activos, (p) => estadoPrestamo(p, pagos, sesion.fecha).saldo))}
-            color={activos.length ? 'text-amber-700' : ''}
-          />
-          <Dato etiqueta="Multas pendientes" valor={q(sumar(pendientes, (m) => m.monto))} color={pendientes.length ? 'text-red-700' : ''} />
+        <div className="mt-5 grid grid-cols-3 divide-x divide-gray-100 rounded-lg bg-gray-50 py-3 text-center">
+          <div>
+            <div className="text-xs text-gray-500">Ahorrado</div>
+            <div className="mt-0.5 font-semibold tabular-nums text-gray-900">{q(totalAhorrado)}</div>
+          </div>
+          <div>
+            <div className="text-xs text-gray-500">Debe</div>
+            <div className={`mt-0.5 font-semibold tabular-nums ${deuda ? 'text-amber-700' : 'text-gray-300'}`}>{q(deuda)}</div>
+          </div>
+          <div>
+            <div className="text-xs text-gray-500">Multas pend.</div>
+            <div className={`mt-0.5 font-semibold tabular-nums ${multasPendTotal ? 'text-red-600' : 'text-gray-300'}`}>{q(multasPendTotal)}</div>
+          </div>
         </div>
-        <Link to={`/libreta/${persona.libreta}`} className="inline-block mt-3 text-sm text-emerald-700 underline">
-          Ver libreta completa →
+        <Link to={`/libreta/${persona.libreta}`} className="mt-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
+          Ver libreta completa <ArrowUpRight className="size-3.5" />
         </Link>
       </Tarjeta>
 
       {existente && <Aviso tipo="info">Ya se registró hoy{existente.hora ? ` a las ${existente.hora}` : ''}. Puede corregir los datos y guardar de nuevo.</Aviso>}
-      {fueraDeHorario && (
-        <Aviso tipo="alerta">
-          Ya pasó la hora de cierre ({ajustes.horaCierre}). Según el reglamento no se aceptan ahorros fuera de horario.
-        </Aviso>
-      )}
+      {fueraDeHorario && <Aviso tipo="alerta">Ya pasó la hora de cierre ({ajustes.horaCierre}). Según el reglamento no se aceptan ahorros fuera de horario.</Aviso>}
 
       {/* Ahorro */}
-      <Tarjeta titulo="💰 Ahorro de hoy">
-        <div className="flex flex-wrap gap-2 mb-3">
+      <Tarjeta titulo="Ahorro de hoy" icono={PiggyBank}>
+        <div className="flex flex-wrap gap-2 mb-4">
           {rapidos.map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setAhorro(v)}
-              className={`rounded-xl px-4 py-2.5 font-semibold border transition cursor-pointer ${
-                ahorroN === v ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white border-gray-300 hover:border-emerald-500'
-              }`}
-            >
+            <button key={v} type="button" onClick={() => setAhorro(v)} className={chip(ahorroN === v && ahorro !== '')}>
               Q{v}
-              {v === ultimoAhorro && <span className="block text-[10px] font-normal opacity-75 -mt-0.5">la última vez</span>}
+              {v === ultimoAhorro && <span className="block text-[10px] font-normal leading-none opacity-70 -mt-0.5">última vez</span>}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setAhorro(0)}
-            className={`rounded-xl px-4 py-2.5 font-semibold border transition cursor-pointer ${
-              ahorro === 0 ? 'bg-gray-700 text-white border-gray-700' : 'bg-white border-gray-300 hover:border-gray-500'
-            }`}
-          >
+          <button type="button" onClick={() => setAhorro(0)} className={chip(ahorro === 0)}>
             No ahorró
           </button>
         </div>
-        <EntradaQ valor={ahorro} onCambio={setAhorro} placeholder="Otra cantidad" className="max-w-xs text-2xl" autoFocus />
+        <EntradaQ valor={ahorro} onCambio={setAhorro} placeholder="Otra cantidad" className="max-w-xs" grande autoFocus={conTeclado} />
         {fueraDeRango && (
           <p className="text-sm text-amber-700 mt-2">
-            Ojo: la cuota semanal es de {q(ajustes.ahorroMin)} a {q(ajustes.ahorroMax)}.
+            La cuota semanal es de {q(ajustes.ahorroMin)} a {q(ajustes.ahorroMax)}.
           </p>
         )}
         <div className="grid sm:grid-cols-2 gap-2 mt-4">
@@ -311,25 +324,25 @@ function Formulario({
       </Tarjeta>
 
       {/* Multas de hoy */}
-      <Tarjeta titulo="⚠️ Multas de hoy">
+      <Tarjeta titulo="Multas de hoy" icono={CircleAlert}>
         <div className="grid sm:grid-cols-2 gap-2">
           <Casilla marcado={tarde} onCambio={setTarde} detalle={q(ajustes.multas.tarde)}>
-            Llegó tarde {autoTarde && <span className="text-xs text-amber-700">(después de {ajustes.horaLimite})</span>}
+            Llegó tarde {autoTarde && <span className="text-xs text-amber-700">· después de {ajustes.horaLimite}</span>}
           </Casilla>
           <Casilla marcado={sinLibreta} onCambio={setSinLibreta} detalle={q(ajustes.multas.sin_libreta)}>
             No trajo libreta
           </Casilla>
           {ahorroN === 0 && (
             <Casilla marcado={multaNoAhorro} onCambio={setMultaNoAhorro} detalle={q(ajustes.multas.no_ahorro)}>
-              No ahorró <span className="text-xs text-gray-500">(opcional)</span>
+              No ahorró <span className="text-xs text-gray-400">· opcional</span>
             </Casilla>
           )}
           <Casilla marcado={perdida} onCambio={setPerdida} detalle={q(ajustes.multas.perdida_libreta)}>
-            Perdió / repone libreta
+            Perdió o repone libreta
           </Casilla>
         </div>
         {multasNuevas.length > 0 && (
-          <label className="flex items-center gap-2 mt-3 text-sm">
+          <label className="flex items-center gap-2 mt-4 text-sm text-gray-600">
             <input type="checkbox" checked={pagarHoy} onChange={(e) => setPagarHoy(e.target.checked)} className="size-4 accent-emerald-700" />
             Las paga hoy ({q(totalMultasHoy)}). Si no, quedan pendientes.
           </label>
@@ -338,7 +351,7 @@ function Formulario({
 
       {/* Multas pendientes */}
       {(pendientes.length > 0 || pagadasAqui.length > 0) && (
-        <Tarjeta titulo="📌 Multas pendientes de otras semanas">
+        <Tarjeta titulo="Pendientes de otras semanas" icono={History}>
           <div className="space-y-2">
             {pendientes.map((m) => (
               <Casilla
@@ -356,9 +369,10 @@ function Formulario({
               </Casilla>
             ))}
             {pagadasAqui.map((m) => (
-              <div key={m.id} className="flex justify-between text-sm text-gray-500 px-3">
-                <span>✓ {m.descripcion} (pagada hoy)</span>
-                <span>{q(m.monto)}</span>
+              <div key={m.id} className="flex items-center gap-2 px-1 text-sm text-gray-500">
+                <Check className="size-4 text-emerald-600" />
+                <span className="flex-1">{m.descripcion} · pagada hoy</span>
+                <span className="tabular-nums">{q(m.monto)}</span>
               </div>
             ))}
           </div>
@@ -374,51 +388,46 @@ function Formulario({
         return (
           <Tarjeta
             key={p.id}
-            titulo={
-              <span>
-                💵 {nombreCaja(p.caja)} · {ordinal(numeroDe(p))} préstamo
-              </span>
-            }
+            icono={HandCoins}
+            titulo={`${nombreCaja(p.caja)} · ${ordinal(numeroDe(p))} préstamo`}
             accion={est.atrasado ? <Insignia color="rojo">Interés atrasado</Insignia> : est.plazoVencido ? <Insignia color="amarillo">Plazo vencido</Insignia> : null}
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
               <Dato etiqueta="Prestado" valor={q(p.monto)} />
               <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-amber-700" />
-              <Dato etiqueta={`Interés (${p.tasaMensual}% mes)`} valor={q(est.interesMes)} />
-              <Dato etiqueta="Próximo interés" valor={fechaCorta(est.proximoInteres)} color={est.atrasado ? 'text-red-700' : ''} />
+              <Dato etiqueta={`Interés ${p.tasaMensual}% al mes`} valor={q(est.interesMes)} />
+              <Dato etiqueta="Próximo interés" valor={fechaCorta(est.proximoInteres)} color={est.atrasado ? 'text-red-600' : undefined} />
             </div>
             {est.atrasado && (
-              <p className="text-sm text-red-700 mb-3">
-                No pagó el interés a tiempo: según el reglamento se cobra doble ({q(est.interesSugerido)}).
-              </p>
+              <div className="mb-4">
+                <Aviso tipo="error">No pagó el interés a tiempo: según el reglamento se cobra doble ({q(est.interesSugerido)}).</Aviso>
+              </div>
             )}
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1">Interés que paga hoy</span>
+                <span className="block text-sm font-medium text-gray-700 mb-1.5">Interés que paga hoy</span>
                 <EntradaQ valor={v.interes} onCambio={(x) => set('interes', x)} placeholder="0.00" />
-                <div className="flex gap-2 mt-1">
-                  <button type="button" onClick={() => set('interes', est.interesMes)} className="text-xs text-emerald-700 underline cursor-pointer">
+                <div className="flex gap-3 mt-1.5">
+                  <button type="button" onClick={() => set('interes', est.interesMes)} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
                     Normal {q(est.interesMes)}
                   </button>
                   {est.atrasado && (
-                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className="text-xs text-red-700 underline cursor-pointer">
+                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className="text-xs font-medium text-red-600 hover:underline cursor-pointer">
                       Doble {q(est.interesSugerido)}
                     </button>
                   )}
                 </div>
               </div>
               <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1">Abono al préstamo</span>
+                <span className="block text-sm font-medium text-gray-700 mb-1.5">Abono al préstamo</span>
                 <EntradaQ valor={v.abono} onCambio={(x) => set('abono', x)} placeholder="0.00" />
-                <button type="button" onClick={() => set('abono', est.saldo)} className="text-xs text-emerald-700 underline mt-1 cursor-pointer">
+                <button type="button" onClick={() => set('abono', est.saldo)} className="text-xs font-medium text-emerald-700 hover:underline mt-1.5 cursor-pointer">
                   Pagar todo {q(est.saldo)}
                 </button>
               </div>
             </div>
             {hoyPagos.length > 0 && (
-              <p className="text-sm text-gray-500 mt-3">
-                Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}
-              </p>
+              <p className="text-sm text-gray-500 mt-4">Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}</p>
             )}
           </Tarjeta>
         )
@@ -428,17 +437,16 @@ function Formulario({
 
       {/* Total y guardar */}
       <div className="sticky sobre-nav z-10">
-        <div className="rounded-2xl bg-emerald-900 text-white p-4 shadow-lg flex flex-wrap items-center gap-4">
-          <div className="flex-1">
-            <div className="text-sm text-emerald-200">Total a recibir</div>
-            <div className="text-3xl font-bold tabular-nums">{q(total)}</div>
+        <div className="flex items-center gap-3 rounded-xl bg-gray-900 p-3 pl-5 text-white shadow-lg shadow-gray-900/10">
+          <div className="flex-1 min-w-0">
+            <div className="text-xs text-gray-400">Total a recibir</div>
+            <div className="text-2xl sm:text-3xl font-semibold tabular-nums tracking-tight">{q(total)}</div>
           </div>
-          {/* En celular se cancela con la ✕ de arriba; aquí solo en pantallas grandes */}
-          <button type="button" onClick={() => onListo()} className="hidden sm:block rounded-xl px-4 py-2.5 text-sm font-semibold text-emerald-100 hover:bg-emerald-800 cursor-pointer">
+          <button type="button" onClick={() => onListo()} className="hidden sm:block h-12 rounded-lg px-4 text-sm font-medium text-gray-300 hover:bg-white/10 hover:text-white cursor-pointer">
             Cancelar
           </button>
-          <Boton type="submit" grande variante="secundario" className="border-0" disabled={guardando}>
-            {existente ? 'Guardar cambios' : 'Guardar ✓'}
+          <Boton type="submit" grande icono={Check} variante="secundario" className="!border-0" disabled={guardando}>
+            {existente ? 'Guardar cambios' : 'Guardar'}
           </Boton>
         </div>
       </div>

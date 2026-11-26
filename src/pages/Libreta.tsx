@@ -13,6 +13,7 @@ import { exportarExcel } from '../lib/respaldo'
 import { movimientosPersona, type Datos, type Movimiento } from '../lib/reportes'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { numeroPrestamo } from '../components/Prestamo'
+import { ArrowLeft, Check, Clock, FileSpreadsheet, FileText, Phone, Plus, X } from 'lucide-react'
 import { Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Selector, Tarjeta, Toast } from '../components/ui'
 import FormPersona from '../components/FormPersona'
 import { FormPrestamo, TarjetaPrestamo } from '../components/Prestamo'
@@ -189,22 +190,29 @@ export default function Libreta() {
   return (
     <div className="space-y-4">
       <div className="no-imprimir">
-        <button onClick={() => navegar(-1)} className="text-sm text-emerald-700 hover:underline cursor-pointer">
-          ← Volver
+        <button onClick={() => navegar(-1)} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 cursor-pointer">
+          <ArrowLeft className="size-4" /> Volver
         </button>
       </div>
 
       <Tarjeta>
         <div className="flex flex-wrap items-start gap-4">
-          <div className="rounded-2xl bg-emerald-700 text-white px-5 py-3 text-center">
-            <div className="text-xs opacity-80">Libreta</div>
-            <div className="text-4xl font-bold leading-none tabular-nums">{persona.libreta}</div>
+          <div className="grid size-16 shrink-0 place-items-center rounded-xl bg-emerald-50 ring-1 ring-emerald-600/15">
+            <div className="text-center leading-none">
+              <div className="text-[10px] font-medium uppercase tracking-wide text-emerald-700/70">Libreta</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-emerald-800">{persona.libreta}</div>
+            </div>
           </div>
           <div className="flex-1 min-w-48">
-            <p className="text-xs uppercase text-gray-500 font-semibold">Esta libreta pertenece a</p>
-            <h2 className="text-2xl font-bold">{persona.nombre}</h2>
-            <div className="text-sm text-gray-600 mt-1 space-x-3">
-              {persona.telefono && <span>📞 {persona.telefono}</span>}
+            <p className="text-xs text-gray-500">Esta libreta pertenece a</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-gray-900">{persona.nombre}</h1>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 mt-1">
+              {persona.telefono && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="size-3.5" />
+                  {persona.telefono}
+                </span>
+              )}
               <span>Ingresó: {fechaCorta(persona.fechaIngreso)}</span>
               {d.recomendo && <span>Recomendado por: {d.recomendo.libreta} {d.recomendo.nombre}</span>}
             </div>
@@ -213,14 +221,14 @@ export default function Libreta() {
                 <Insignia color="rojo">Retirado el {fechaCorta(persona.fechaRetiro)}</Insignia>
               </div>
             )}
-            {persona.notas && <p className="text-sm text-gray-600 mt-1">📝 {persona.notas}</p>}
+            {persona.notas && <p className="text-sm text-gray-500 mt-1">Nota: {persona.notas}</p>}
           </div>
           <div className="no-imprimir flex flex-wrap gap-2">
-            <Boton variante="secundario" onClick={() => exportar('pdf')}>
-              📄 PDF
+            <Boton variante="secundario" icono={FileText} onClick={() => exportar('pdf')}>
+              PDF
             </Boton>
-            <Boton variante="secundario" onClick={() => exportar('excel')}>
-              📗 Excel
+            <Boton variante="secundario" icono={FileSpreadsheet} onClick={() => exportar('excel')}>
+              Excel
             </Boton>
             {esAdmin && (
               <>
@@ -292,7 +300,17 @@ export default function Libreta() {
                       </td>
                       <td className="num">{a ? q(a.ahorro) : ''}</td>
                       <td className="num font-semibold">{!pendiente ? q(acumulado) : ''}</td>
-                      <td className="text-center">{a ? (a.tarde ? '⏰' : '✓') : falto ? <span className="text-red-500">✗</span> : ''}</td>
+                      <td className="text-center">
+                        {a ? (
+                          a.tarde ? (
+                            <Clock className="inline size-4 text-amber-600" aria-label="Tarde" />
+                          ) : (
+                            <Check className="inline size-4 text-emerald-600" aria-label="Asistió" />
+                          )
+                        ) : falto ? (
+                          <X className="inline size-4 text-red-500" aria-label="Faltó" />
+                        ) : null}
+                      </td>
                     </tr>
                   )
                 })}
@@ -307,8 +325,8 @@ export default function Libreta() {
             titulo="Préstamos"
             accion={
               esAdmin && (
-                <Boton variante="suave" className="no-imprimir" onClick={() => setModal('prestamo')}>
-                  + Nuevo préstamo
+                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => setModal('prestamo')}>
+                  Nuevo préstamo
                 </Boton>
               )
             }
@@ -329,14 +347,14 @@ export default function Libreta() {
             titulo="Multas"
             accion={
               esAdmin && (
-                <Boton variante="suave" className="no-imprimir" onClick={() => setModal('multa')}>
-                  + Multa
+                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => setModal('multa')}>
+                  Multa
                 </Boton>
               )
             }
           >
             {multas.length === 0 ? (
-              <p className="text-sm text-gray-500">Sin multas. 👏</p>
+              <p className="text-sm text-gray-400">Sin multas.</p>
             ) : (
               <table className="tabla">
                 <tbody>

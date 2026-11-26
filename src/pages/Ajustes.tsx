@@ -8,7 +8,8 @@ import { useToast } from '../lib/hooks'
 import { fechaCorta, NOMBRE_DIA } from '../lib/formato'
 import { generarCalendario } from '../lib/sesiones'
 import { exportarRespaldo, importarRespaldo, ultimoRespaldo } from '../lib/respaldo'
-import { Aviso, Boton, Campo, Entrada, EntradaQ, Selector, Tarjeta, Toast } from '../components/ui'
+import { Aviso, Boton, Campo, Encabezado, Entrada, EntradaDigitos, EntradaQ, Selector, Tarjeta, Toast } from '../components/ui'
+import { CalendarDays, CheckCircle2, CircleAlert, Download, Fingerprint, HandCoins, HardDriveDownload, Smartphone, Upload, Users, Wallet } from 'lucide-react'
 
 function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar: (m: string) => void }) {
   const { instalada, puedeInstalar, esIOS, instalar } = useInstalar()
@@ -20,15 +21,15 @@ function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar
   }, [])
 
   return (
-    <Tarjeta titulo="📱 Celular">
+    <Tarjeta titulo="Celular" icono={Smartphone}>
       <div className="space-y-4">
         <div>
           <h4 className="font-semibold">Instalar como app</h4>
           {instalada ? (
-            <p className="text-sm text-emerald-700">✓ Ya está instalada en este aparato.</p>
+            <p className="inline-flex items-center gap-1.5 text-sm text-emerald-700"><CheckCircle2 className="size-4" /> Ya está instalada en este aparato.</p>
           ) : puedeInstalar ? (
-            <Boton className="mt-2" onClick={instalar}>
-              📲 Instalar app
+            <Boton className="mt-2" icono={Download} onClick={instalar}>
+              Instalar app
             </Boton>
           ) : esIOS ? (
             <p className="text-sm text-gray-600">
@@ -51,7 +52,7 @@ function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar
             <Aviso tipo="info">Este aparato o navegador no tiene huella/rostro disponible, o la página no está en una dirección segura (https).</Aviso>
           ) : activa ? (
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm text-emerald-700 font-semibold">✓ Activada en este aparato</span>
+              <span className="inline-flex items-center gap-1.5 text-sm text-emerald-700 font-medium"><CheckCircle2 className="size-4" /> Activada en este aparato</span>
               <Boton
                 variante="fantasma"
                 onClick={() => {
@@ -66,6 +67,7 @@ function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar
           ) : (
             <Boton
               variante="secundario"
+              icono={Fingerprint}
               disabled={!disponible}
               onClick={async () => {
                 try {
@@ -77,7 +79,7 @@ function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar
                 }
               }}
             >
-              👆 Activar huella / rostro
+              Activar huella / rostro
             </Boton>
           )}
         </div>
@@ -151,10 +153,10 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
 
   return (
     <div className="space-y-4 max-w-3xl">
-      <h2 className="text-2xl font-bold">Ajustes</h2>
+      <Encabezado titulo="Ajustes" descripcion="Reglamento, montos, respaldos y celular" />
 
       {/* Respaldos primero: es lo más importante */}
-      <Tarjeta titulo="💾 Respaldo de datos">
+      <Tarjeta titulo="Respaldo de datos" icono={HardDriveDownload}>
         <p className="text-sm text-gray-600 mb-3">
           Los datos se guardan <b>solo en este aparato</b>. Descargue un respaldo cada semana y guárdelo en una USB, en Drive o mándelo por WhatsApp. Si el
           aparato se pierde o se daña, con ese archivo recupera todo.
@@ -162,15 +164,16 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         {ultimo ? <p className="text-sm mb-3">Último respaldo: <b>{fechaCorta(ultimo)}</b></p> : <Aviso tipo="alerta">Todavía no ha hecho ningún respaldo en este aparato.</Aviso>}
         <div className="flex flex-wrap gap-2 mt-3">
           <Boton
+            icono={Download}
             onClick={async () => {
               await exportarRespaldo()
               mostrar('Respaldo descargado')
             }}
           >
-            ⬇️ Descargar respaldo
+            Descargar respaldo
           </Boton>
-          <label className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold bg-white text-emerald-800 border border-emerald-200 hover:bg-emerald-50 cursor-pointer">
-            ⬆️ Cargar respaldo
+          <label className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium bg-white text-gray-800 border border-gray-200 hover:bg-gray-50 cursor-pointer">
+            <Upload className="size-4" /> Cargar respaldo
             <input
               type="file"
               accept=".json,application/json"
@@ -195,13 +198,13 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
 
       <TarjetaCelular nombreGrupo={a.nombreGrupo} mostrar={mostrar} />
 
-      <Tarjeta titulo="👥 Grupo">
+      <Tarjeta titulo="Grupo" icono={Users}>
         <div className="grid sm:grid-cols-2 gap-3">
           <Campo etiqueta="Nombre del grupo">
             <Entrada value={a.nombreGrupo} onChange={(e) => set('nombreGrupo', e.target.value)} />
           </Campo>
           <Campo etiqueta="PIN de administrador" ayuda="Para entrar al modo administrador">
-            <Entrada value={a.pinAdmin} onChange={(e) => set('pinAdmin', e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
+            <EntradaDigitos valor={a.pinAdmin} onCambio={(v) => set('pinAdmin', v)} max={8} type="password" />
           </Campo>
           <Campo etiqueta="Presidenta">
             <Entrada value={a.presidenta ?? ''} onChange={(e) => set('presidenta', e.target.value)} />
@@ -212,7 +215,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         </div>
       </Tarjeta>
 
-      <Tarjeta titulo="📅 Ciclo y horario">
+      <Tarjeta titulo="Ciclo y horario" icono={CalendarDays}>
         <div className="grid sm:grid-cols-3 gap-3">
           <Campo etiqueta="Inicio del ciclo">
             <Entrada type="date" value={a.fechaInicio} onChange={(e) => set('fechaInicio', e.target.value)} />
@@ -242,7 +245,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         <p className="text-xs text-gray-500 mt-2">Al guardar, se agregan las reuniones que falten en el calendario. Las que ya existen (y las movidas por feriado) no se tocan.</p>
       </Tarjeta>
 
-      <Tarjeta titulo="💰 Cuotas semanales">
+      <Tarjeta titulo="Cuotas semanales" icono={Wallet}>
         <div className="grid sm:grid-cols-4 gap-3">
           <Campo etiqueta="Ahorro mínimo">
             <EntradaQ valor={a.ahorroMin} onCambio={(v) => set('ahorroMin', num(v))} />
@@ -259,7 +262,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         </div>
       </Tarjeta>
 
-      <Tarjeta titulo="⚠️ Multas">
+      <Tarjeta titulo="Multas" icono={CircleAlert}>
         <div className="grid sm:grid-cols-3 gap-3">
           <Campo etiqueta="Llegar tarde">
             <EntradaQ valor={a.multas.tarde} onCambio={(v) => setMulta('tarde', v)} />
@@ -279,7 +282,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         </div>
       </Tarjeta>
 
-      <Tarjeta titulo="💵 Préstamos">
+      <Tarjeta titulo="Préstamos" icono={HandCoins}>
         <div className="grid sm:grid-cols-3 gap-3">
           <Campo etiqueta="Interés mensual Caja Chica (%)">
             <Entrada type="number" step="0.1" value={a.tasaChica} onChange={(e) => set('tasaChica', Number(e.target.value) || 0)} />
