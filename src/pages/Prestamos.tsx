@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db, type Caja } from '../db'
-import { useAdmin } from '../lib/contexto'
+import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
-import { fechaCorta, q, sumar } from '../lib/formato'
+import { fechaCorta, hoyISO, q, sumar } from '../lib/formato'
+import { descargarPDF } from '../lib/pdf'
+import { exportarExcel } from '../lib/respaldo'
+import Exportar from '../components/Exportar'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Boton, Dato, Insignia, Modal, Selector, Tarjeta, Toast, Vacio } from '../components/ui'
 import { FormPrestamo, numeroPrestamo } from '../components/Prestamo'
@@ -13,6 +16,7 @@ type Filtro = 'activos' | 'atrasados' | 'pagados' | 'todos'
 
 export default function Prestamos() {
   const { esAdmin } = useAdmin()
+  const ajustes = useAjustes()
   const navegar = useNavigate()
   const [toast, mostrar] = useToast()
   const [filtro, setFiltro] = useState<Filtro>('activos')
@@ -43,10 +47,104 @@ export default function Prestamos() {
       (x) => x.interes,
     )
 
+  const nombreFiltro = `${filtro === 'pagados' ? 'pagados / cerrados' : filtro}${caja ? ` · ${nombreCaja(caja)}` : ''}`
+  const estadoTexto = (p: (typeof filas)[number]['p'], est: (typeof filas)[number]['est']) =>
+    p.estado === 'activo' ? (est.atrasado ? 'Interés atrasado' : est.plazoVencido ? 'Plazo vencido' : 'Al día') : p.estado === 'pagado' ? 'Pagado' : 'Reestructurado'
+
+  const pdf = () =>
+    descargarPDF(
+      {
+        archivo: `prestamos-${filtro}-${hoyISO()}.pdf`,
+        titulo: 'Préstamos',
+        subtitulo: `Lista: ${nombreFiltro} · al ${fechaCorta(hoyISO())}`,
+        horizontal: true,
+        resumen: [
+          { etiqueta: 'Préstamos en la lista', valor: String(filas.length) },
+          { etiqueta: 'Monto prestado', valor: q(sumar(filas, (f) => f.p.monto)) },
+          { etiqueta: 'Por cobrar (saldo)', valor: q(sumar(filas, (f) => f.est.saldo)), destacado: true },
+          { etiqueta: 'Intereses cobrados', valor: q(sumar(filas, (f) => f.est.totalIntereses)) },
+          { etiqueta: 'Atrasados', valor: String(filas.filter((f) => f.p.estado === 'activo' && f.est.atrasado).length) },
+        ],
+        bloques: [
+          {
+            columnas: [
+              { t: 'No', tipo: 'n', ancho: 10 },
+              { t: 'Nombre' },
+              { t: 'Caja' },
+              { t: 'Fecha', ancho: 20 },
+              { t: 'Monto', tipo: 'q' },
+              { t: 'Interés', tipo: 'n', ancho: 14 },
+              { t: 'Plazo', tipo: 'n', ancho: 16 },
+              { t: 'Intereses pagados', tipo: 'q' },
+              { t: 'Abonado', tipo: 'q' },
+              { t: 'Debe', tipo: 'q' },
+              { t: 'Próx. interés', ancho: 20 },
+              { t: 'Estado' },
+            ],
+            filas: filas.map(({ p, est }) => [
+              p.libreta,
+              d.personas.get(p.libreta)?.nombre ?? '',
+              `${nombreCaja(p.caja)} (${ordinal(numeroPrestamo(p, d.prestamos))})`,
+              fechaCorta(p.fecha),
+              p.monto,
+              `${p.tasaMensual}%`,
+              `${p.plazoMeses} m`,
+              est.totalIntereses,
+              est.totalAbonado,
+              est.saldo,
+              p.estado === 'activo' ? fechaCorta(est.proximoInteres) : '',
+              estadoTexto(p, est),
+            ]),
+            pie: [
+              '',
+              'TOTAL',
+              '',
+              '',
+              sumar(filas, (f) => f.p.monto),
+              '',
+              '',
+              sumar(filas, (f) => f.est.totalIntereses),
+              sumar(filas, (f) => f.est.totalAbonado),
+              sumar(filas, (f) => f.est.saldo),
+              '',
+              '',
+            ],
+            vacio: 'No hay préstamos en esta lista',
+          },
+        ],
+        firmas: true,
+      },
+      ajustes,
+    )
+
+  const excel = () =>
+    exportarExcel(`prestamos-${filtro}-${hoyISO()}.xlsx`, [
+      {
+        nombre: 'Préstamos',
+        filas: filas.map(({ p, est }) => ({
+          No: p.libreta,
+          Nombre: d.personas.get(p.libreta)?.nombre ?? '',
+          Caja: nombreCaja(p.caja),
+          Número: ordinal(numeroPrestamo(p, d.prestamos)),
+          Fecha: fechaCorta(p.fecha),
+          Monto: p.monto,
+          'Interés %': p.tasaMensual,
+          'Plazo (meses)': p.plazoMeses,
+          'Intereses pagados': est.totalIntereses,
+          Abonado: est.totalAbonado,
+          Debe: est.saldo,
+          'Próximo interés': p.estado === 'activo' ? fechaCorta(est.proximoInteres) : '',
+          Vence: fechaCorta(est.vencimiento),
+          Estado: estadoTexto(p, est),
+        })),
+      },
+    ])
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-2xl font-bold flex-1">Préstamos</h2>
+        <Exportar pdf={pdf} excel={excel} />
         {esAdmin && <Boton onClick={() => setNuevo(true)}>+ Nuevo préstamo</Boton>}
       </div>
 

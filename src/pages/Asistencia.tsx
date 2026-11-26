@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
-import { db, type Persona, type Sesion } from '../db'
+import { anotar, db, type Persona, type Sesion } from '../db'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
-import { fechaLarga, fechaMedia, hoyISO, normalizar, q, sumar } from '../lib/formato'
+import { fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, q, sumar } from '../lib/formato'
 import { esFechaMovida, numeroSemana, ordenarSesiones, sesionSugerida } from '../lib/sesiones'
 import { Aviso, Boton, Insignia, Modal, Selector, Tarjeta, Toast } from '../components/ui'
 import PanelPersona from '../components/PanelPersona'
@@ -334,6 +334,7 @@ function CerrarDia({
           className="w-full"
           onClick={async () => {
             await db.sesiones.update(sesion.id!, { estado: 'pendiente' })
+            await anotar('reunion', `Reabrió el día ${fechaCorta(sesion.fecha)}`)
             onCerrar()
             onHecho('Día reabierto')
           }}
@@ -391,6 +392,13 @@ function CerrarDia({
               }
               await db.sesiones.update(sesion.id!, { estado: 'cerrada' })
             })
+            await anotar(
+              'reunion',
+              `Cerró el día ${fechaCorta(sesion.fecha)}: llegaron ${presentes.size} de ${activos.length}` +
+                (multar && ausentes.length
+                  ? `; multa por no asistir a ${ausentes.length}${ausentes.length <= 15 ? ` (libretas ${ausentes.map((p) => p.libreta).join(', ')})` : ' (ver detalle en Reportes → Por mes)'}`
+                  : ''),
+            )
             onCerrar()
             onHecho('Día cerrado')
           }}

@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
-import { db, type Persona } from '../db'
+import { anotar, db, obtenerAjustes, type Persona } from '../db'
 import { useAdmin } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
-import { hoyISO, normalizar, q, sumar } from '../lib/formato'
+import { fechaCorta, hoyISO, normalizar, q, sumar } from '../lib/formato'
+import { useAjustes } from '../lib/contexto'
+import { descargarPDF } from '../lib/pdf'
+import { exportarExcel } from '../lib/respaldo'
+import Exportar from '../components/Exportar'
 import { estadoPrestamo } from '../lib/prestamos'
 import { leerListadoExcel } from '../lib/respaldo'
 import { Aviso, Boton, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio } from '../components/ui'
@@ -12,6 +16,7 @@ import FormPersona from '../components/FormPersona'
 
 export default function Ahorradores() {
   const { esAdmin } = useAdmin()
+  const ajustes = useAjustes()
   const navegar = useNavigate()
   const [toast, mostrar] = useToast()
   const [buscar, setBuscar] = useState('')
@@ -46,6 +51,63 @@ export default function Ahorradores() {
   if (!datos) return null
   const totalActivos = datos.personas.filter((p) => p.activo).length
 
+  const pdf = () =>
+    descargarPDF(
+      {
+        archivo: `ahorradores-${hoyISO()}.pdf`,
+        titulo: 'Listado de ahorradores',
+        subtitulo: `${filas.length} ${verRetirados ? 'ahorradores (incluye retirados)' : 'ahorradores activos'}${buscar ? ` · búsqueda “${buscar}”` : ''} · al ${fechaCorta(hoyISO())}`,
+        resumen: [
+          { etiqueta: 'Ahorradores', valor: String(filas.length) },
+          { etiqueta: 'Total ahorrado', valor: q(sumar(filas, (f) => f.ahorro)), destacado: true },
+          { etiqueta: 'Deben de préstamos', valor: q(sumar(filas, (f) => f.deuda)) },
+          { etiqueta: 'Con préstamo activo', valor: String(filas.filter((f) => f.deuda > 0).length) },
+        ],
+        bloques: [
+          {
+            columnas: [
+              { t: 'No', tipo: 'n', ancho: 10 },
+              { t: 'Nombre completo' },
+              { t: 'Teléfono', ancho: 22 },
+              { t: 'Ingresó', ancho: 20 },
+              { t: 'Recomendado por', ancho: 22 },
+              { t: 'Ahorrado', tipo: 'q' },
+              { t: 'Debe', tipo: 'q' },
+            ],
+            filas: filas.map(({ p, ahorro, deuda }) => [
+              p.libreta,
+              p.nombre + (p.activo ? '' : ' (retirado)'),
+              p.telefono ?? '',
+              fechaCorta(p.fechaIngreso),
+              p.recomendadoPor ?? '',
+              ahorro,
+              deuda,
+            ]),
+            pie: ['', 'TOTAL', '', '', '', sumar(filas, (f) => f.ahorro), sumar(filas, (f) => f.deuda)],
+          },
+        ],
+      },
+      ajustes,
+    )
+
+  const excel = () =>
+    exportarExcel(`ahorradores-${hoyISO()}.xlsx`, [
+      {
+        nombre: 'Ahorradores',
+        filas: filas.map(({ p, ahorro, deuda }) => ({
+          No: p.libreta,
+          Nombres: p.nombre,
+          Teléfono: p.telefono ?? '',
+          Estado: p.activo ? 'Activo' : `Retirado ${fechaCorta(p.fechaRetiro)}`,
+          Ingresó: fechaCorta(p.fechaIngreso),
+          'Recomendado por': p.recomendadoPor ?? null,
+          Ahorrado: ahorro,
+          Debe: deuda,
+          Notas: p.notas ?? '',
+        })),
+      },
+    ])
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -53,6 +115,7 @@ export default function Ahorradores() {
           <h2 className="text-2xl font-bold">Ahorradores</h2>
           <p className="text-sm text-gray-500">{totalActivos} activos</p>
         </div>
+        <Exportar pdf={pdf} excel={excel} />
         {esAdmin && (
           <>
             <Boton variante="secundario" onClick={() => setImportar(true)}>
@@ -193,7 +256,11 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
               className="w-full"
               disabled={!nuevos.length}
               onClick={async () => {
-                await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: hoyISO() })))
+                // Los que vienen del listado son integrantes desde el inicio del ciclo
+                const { fechaInicio } = await obtenerAjustes()
+                const ingreso = hoyISO() < fechaInicio ? fechaInicio : hoyISO()
+                await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: ingreso })))
+                await anotar('persona', `Importó ${nuevos.length} ahorradores desde Excel (libretas ${nuevos[0].libreta} a ${nuevos[nuevos.length - 1].libreta})`)
                 onHecho(`Se importaron ${nuevos.length} ahorradores`)
                 cerrar()
               }}

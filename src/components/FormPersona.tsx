@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { db, type Persona } from '../db'
-import { hoyISO, limpiarNombre } from '../lib/formato'
+import { anotar, db, type Persona } from '../db'
+import { hoyISO, limpiarNombre, normalizar } from '../lib/formato'
+import { formatearTelefono, validarLibreta, validarNombre, validarTelefono } from '../lib/validar'
 import { Aviso, Boton, Campo, Entrada } from './ui'
 
 /** Formulario para inscribir o editar un ahorrador. */
@@ -16,22 +17,33 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    const errLib = validarLibreta(libreta.trim())
+    if (errLib) return setError(errLib)
     const n = Number(libreta)
-    if (!Number.isInteger(n) || n <= 0) return setError('Escriba un número de libreta válido.')
+    const errNom = validarNombre(nombre)
+    if (errNom) return setError(errNom)
     const nom = limpiarNombre(nombre)
-    if (nom.length < 3) return setError('Escriba el nombre completo.')
-    const rec = recomendado ? Number(recomendado) : undefined
-    if (rec != null && !(await db.personas.get(rec))) return setError(`No existe la libreta ${rec} (quien recomienda).`)
+    const errTel = validarTelefono(telefono)
+    if (errTel) return setError(errTel)
+    const rec = recomendado.trim() ? Number(recomendado) : undefined
+    if (rec != null) {
+      if (validarLibreta(recomendado.trim())) return setError('El número de quien recomienda no es válido.')
+      if (rec === n) return setError('Una persona no puede recomendarse a sí misma.')
+      if (!(await db.personas.get(rec))) return setError(`No existe la libreta ${rec} (quien recomienda).`)
+    }
 
     if (!editando || n !== inicial?.libreta) {
       const otra = await db.personas.get(n)
       if (otra) return setError(`La libreta ${n} ya es de ${otra.nombre}.`)
     }
+    // Avisar si ya hay alguien con el mismo nombre (puede ser un error de captura)
+    const mismoNombre = (await db.personas.toArray()).find((x) => x.libreta !== inicial?.libreta && normalizar(x.nombre) === normalizar(nom))
+    if (mismoNombre && !confirm(`Ya existe “${mismoNombre.nombre}” con la libreta ${mismoNombre.libreta}. ¿Es otra persona y desea guardar de todos modos?`)) return
 
     const p: Persona = {
       libreta: n,
       nombre: nom,
-      telefono: telefono.trim() || undefined,
+      telefono: formatearTelefono(telefono),
       recomendadoPor: rec,
       notas: notas.trim() || undefined,
       activo: inicial?.activo ?? true,
@@ -50,8 +62,20 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
         await db.prestamos.where({ libreta: viejo }).modify({ libreta: n })
         await db.pagos.where({ libreta: viejo }).modify({ libreta: n })
       })
+      await anotar('persona', `Cambió el número de libreta de ${viejo} a ${n} (${nom})`, { libreta: n })
     } else {
       await db.personas.put(p)
+      if (editando) {
+        const cambios = [
+          inicial?.nombre !== p.nombre && `nombre “${inicial?.nombre}” → “${p.nombre}”`,
+          (inicial?.telefono ?? '') !== (p.telefono ?? '') && `teléfono ${inicial?.telefono || '—'} → ${p.telefono || '—'}`,
+          inicial?.recomendadoPor !== p.recomendadoPor && `recomendado por ${inicial?.recomendadoPor ?? '—'} → ${p.recomendadoPor ?? '—'}`,
+          (inicial?.notas ?? '') !== (p.notas ?? '') && 'notas',
+        ].filter(Boolean)
+        if (cambios.length) await anotar('persona', `Editó a ${p.nombre}: ${cambios.join(', ')}`, { libreta: n })
+      } else {
+        await anotar('persona', `Inscribió a ${p.nombre}`, { libreta: n })
+      }
     }
     onGuardado(p)
   }

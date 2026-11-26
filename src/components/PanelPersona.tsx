@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
-import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta } from '../db'
+import { useAdmin } from '../lib/contexto'
+import { validarMonto } from '../lib/validar'
+import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta } from '../db'
 import { fechaCorta, fechaMedia, horaActual, hoyISO, q, redondear, sumar, sumarDias } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
@@ -46,6 +48,7 @@ function Formulario({
   pagos,
   asistencias,
 }: Props & { existente?: Asistencia; multas: Multa[]; prestamos: Prestamo[]; pagos: PagoPrestamo[]; asistencias: Asistencia[] }) {
+  const { esAdmin } = useAdmin()
   const sid = sesion.id!
   const esHoy = sesion.fecha === hoyISO()
   const hora = existente?.hora ?? (esHoy ? horaActual() : '')
@@ -111,15 +114,34 @@ function Formulario({
   const guardar = async (e?: React.FormEvent) => {
     e?.preventDefault()
     setError(null)
-    // Validar abonos
+    const fallar = (m: string) => {
+      setError(m)
+      return
+    }
+
+    // ---- Validaciones ----
+    if (sesion.estado === 'cerrada' && !esAdmin) return fallar('Este día ya se cerró. Solo el administrador puede hacer cambios.')
+    if (ahorro === '') return fallar('Escriba cuánto ahorra hoy, o toque “No ahorró”.')
+    const errAhorro = validarMonto(ahorro, 'el ahorro', { max: 10000 })
+    if (errAhorro) return fallar(errAhorro)
     for (const p of activos) {
       const est = estadoPrestamo(p, pagos, sesion.fecha)
-      const abono = Number(pagoP[p.id!]?.abono) || 0
-      if (abono > est.saldo + 0.001) {
-        setError(`El abono (${q(abono)}) es mayor que lo que debe del préstamo (${q(est.saldo)}).`)
-        return
-      }
+      const v = pagoP[p.id!] ?? { interes: '', abono: '' }
+      const errI = validarMonto(v.interes, 'el interés', { max: Math.max(est.interesMes * 3, 1) })
+      if (errI) return fallar(`${errI} (el interés del mes es ${q(est.interesMes)})`)
+      const errA = validarMonto(v.abono, 'el abono')
+      if (errA) return fallar(errA)
+      if ((Number(v.abono) || 0) > est.saldo + 0.001) return fallar(`El abono (${q(Number(v.abono))}) es mayor que lo que debe del préstamo (${q(est.saldo)}).`)
     }
+    // Confirmaciones de situaciones raras (para evitar errores de dedo)
+    const dudas = [
+      !persona.activo && `${persona.nombre} está marcado como RETIRADO.`,
+      sesion.fecha > hoyISO() && `Esta reunión es del ${fechaCorta(sesion.fecha)} y todavía no ha llegado.`,
+      fueraDeRango && `El ahorro (${q(ahorroN)}) está fuera de la cuota de ${q(ajustes.ahorroMin)} a ${q(ajustes.ahorroMax)}.`,
+      fueraDeHorario && `Ya pasó la hora de cierre (${ajustes.horaCierre}).`,
+    ].filter(Boolean)
+    if (dudas.length && !confirm(`${dudas.join('\n')}\n\n¿Desea guardar de todos modos?`)) return
+
     setGuardando(true)
     try {
       await db.transaction('rw', [db.asistencias, db.multas, db.pagos, db.prestamos], async () => {
@@ -175,6 +197,29 @@ function Formulario({
           if (saldoDespues <= 0) await db.prestamos.update(p.id!, { estado: 'pagado' })
         }
       })
+
+      // ---- Historial ----
+      const partes = [
+        `ahorro ${q(ahorroN)}`,
+        montoCaja && `caja chica ${q(montoCaja)}`,
+        montoRifa && `rifa ${q(montoRifa)}`,
+        multasNuevas.length && `multas de hoy ${q(totalMultasHoy)}${pagarHoy ? '' : ' (pendientes)'}`,
+        totalPend && `multas atrasadas ${q(totalPend)}`,
+        ...activos.flatMap((p) => {
+          const v = pagoP[p.id!]
+          const i = Number(v?.interes) || 0
+          const a = Number(v?.abono) || 0
+          return i || a ? [`préstamo ${nombreCaja(p.caja)}: interés ${q(i)}, abono ${q(a)}`] : []
+        }),
+      ].filter(Boolean)
+      const antes = existente ? ` (antes: ahorro ${q(existente.ahorro)}, caja ${q(existente.cajaChica)}, rifa ${q(existente.rifa)})` : ''
+      await anotar(existente ? 'correccion' : 'llegada', `${persona.nombre} · ${fechaCorta(sesion.fecha)}: ${partes.join(', ')}${antes}`, {
+        libreta: persona.libreta,
+        monto: total,
+      })
+      if (pagoP && activos.some((p) => (Number(pagoP[p.id!]?.abono) || 0) >= estadoPrestamo(p, pagos, sesion.fecha).saldo - 0.001 && (Number(pagoP[p.id!]?.abono) || 0) > 0))
+        await anotar('prestamo', `${persona.nombre} terminó de pagar un préstamo`, { libreta: persona.libreta })
+
       onListo(`✓ ${persona.nombre} · recibido ${q(total)}`)
     } catch (err) {
       setError(`No se pudo guardar: ${(err as Error).message}`)

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useInstalar } from '../lib/instalar'
 import { activarBiometria, biometriaDisponible, llaveGuardada, olvidarBiometria } from '../lib/biometria'
-import { AJUSTES_INICIALES, completarAjustes, db, type Ajustes as TAjustes } from '../db'
+import { AJUSTES_INICIALES, anotar, completarAjustes, db, type Ajustes as TAjustes } from '../db'
+import { validarAjustes } from '../lib/validar'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, NOMBRE_DIA } from '../lib/formato'
 import { generarCalendario } from '../lib/sesiones'
@@ -100,10 +101,49 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
   const setMulta = (k: keyof TAjustes['multas'], v: number | '') => setA({ ...a, multas: { ...a.multas, [k]: Number(v) || 0 } })
   const num = (v: number | '') => Number(v) || 0
 
+  const [error, setError] = useState<string | null>(null)
+
   const guardar = async () => {
-    if (a.pinAdmin.trim().length < 4) return mostrar('El PIN debe tener al menos 4 números')
+    setError(null)
+    const err = validarAjustes(a)
+    if (err) {
+      setError(err)
+      return mostrar('Revise los datos marcados abajo')
+    }
+    const cicloCambio = a.fechaInicio !== inicial.fechaInicio || a.fechaCierre !== inicial.fechaCierre || a.diaReunion !== inicial.diaReunion
+    if (cicloCambio && (await db.asistencias.count()) > 0) {
+      if (!confirm('Va a cambiar las fechas del ciclo y ya hay registros. Las reuniones que ya tienen datos se conservan; las vacías fuera del ciclo se quitan. ¿Continuar?'))
+        return
+    }
+    // Anotar qué cambió
+    const etiquetas: Partial<Record<keyof TAjustes, string>> = {
+      nombreGrupo: 'nombre',
+      fechaInicio: 'inicio',
+      fechaCierre: 'cierre',
+      diaReunion: 'día',
+      horaInicio: 'hora inicio',
+      horaLimite: 'hora tarde',
+      horaCierre: 'hora cierre',
+      ahorroMin: 'ahorro mín.',
+      ahorroMax: 'ahorro máx.',
+      cuotaCajaChica: 'caja chica',
+      cuotaRifa: 'rifa',
+      tasaChica: 'interés c. chica',
+      tasaGrande: 'interés c. grande',
+      plazoChica: 'plazo c. chica',
+      plazoGrande: 'plazo c. grande',
+      prestamoMin: 'préstamo mín.',
+      prestamoMax: 'préstamo máx.',
+    }
+    const cambios = (Object.keys(etiquetas) as (keyof TAjustes)[])
+      .filter((k) => a[k] !== inicial[k])
+      .map((k) => `${etiquetas[k]}: ${String(inicial[k])} → ${String(a[k])}`)
+    if (JSON.stringify(a.multas) !== JSON.stringify(inicial.multas)) cambios.push('montos de multas')
+    if (a.pinAdmin !== inicial.pinAdmin) cambios.push('PIN')
+
     await db.ajustes.put({ ...a, id: 'ajustes' })
     const nuevas = await generarCalendario()
+    if (cambios.length) await anotar('ajustes', `Cambió ajustes: ${cambios.join('; ')}`)
     mostrar(nuevas ? `Guardado. Se agregaron ${nuevas} reuniones al calendario.` : 'Guardado')
   }
 
@@ -264,7 +304,8 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         </div>
       </Tarjeta>
 
-      <div className="sticky sobre-nav">
+      <div className="sticky sobre-nav space-y-2">
+        {error && <Aviso tipo="error">{error}</Aviso>}
         <Boton grande className="w-full shadow-lg" onClick={guardar}>
           Guardar ajustes
         </Boton>

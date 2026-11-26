@@ -159,7 +159,35 @@ export const NOMBRE_MULTA: Record<TipoMulta, string> = {
   otra: 'Otra',
 }
 
+export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 'pago' | 'multa' | 'reunion' | 'ajustes' | 'datos' | 'borrado'
+
+/** Bitácora: cada cambio que se hace queda anotado con fecha y hora. */
+export interface Historial {
+  id?: number
+  momento: string // fecha y hora ISO completa
+  fecha: FechaISO
+  tipo: TipoHistorial
+  descripcion: string
+  libreta?: number
+  monto?: number
+  admin: boolean
+}
+
+export const NOMBRE_HISTORIAL: Record<TipoHistorial, string> = {
+  llegada: 'Llegada',
+  correccion: 'Corrección',
+  persona: 'Ahorrador',
+  prestamo: 'Préstamo',
+  pago: 'Pago de préstamo',
+  multa: 'Multa',
+  reunion: 'Reunión',
+  ajustes: 'Ajustes',
+  datos: 'Datos',
+  borrado: 'Borrado',
+}
+
 class AhorroDB extends Dexie {
+  historial!: EntityTable<Historial, 'id'>
   personas!: EntityTable<Persona, 'libreta'>
   sesiones!: EntityTable<Sesion, 'id'>
   asistencias!: EntityTable<Asistencia, 'id'>
@@ -180,10 +208,37 @@ class AhorroDB extends Dexie {
       pagos: '++id, prestamoId, libreta, sesionId, fecha',
       ajustes: 'id',
     })
+    this.version(2).stores({
+      historial: '++id, fecha, tipo, libreta',
+    })
   }
 }
 
 export const db = new AhorroDB()
+
+/** Anota un cambio en el historial. Nunca hace fallar la operación principal. */
+export async function anotar(tipo: TipoHistorial, descripcion: string, extra: { libreta?: number; monto?: number } = {}) {
+  try {
+    const ahora = new Date()
+    const p = (n: number) => String(n).padStart(2, '0')
+    let admin = false
+    try {
+      admin = sessionStorage.getItem('modo-admin') === '1'
+    } catch {
+      /* ignorar */
+    }
+    await db.historial.add({
+      momento: ahora.toISOString(),
+      fecha: `${ahora.getFullYear()}-${p(ahora.getMonth() + 1)}-${p(ahora.getDate())}`,
+      tipo,
+      descripcion,
+      admin,
+      ...extra,
+    })
+  } catch {
+    /* el historial nunca debe impedir guardar */
+  }
+}
 
 export async function obtenerAjustes(): Promise<Ajustes> {
   const a = await db.ajustes.get('ajustes')

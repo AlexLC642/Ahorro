@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
+import { anotar, db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
+import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/validar'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { fechaCorta, hoyISO, q, redondear, sumar } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
@@ -92,6 +93,10 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
                         onClick={async () => {
                           if (!confirm('¿Borrar este pago? Se recalculará el saldo.')) return
                           await borrarPago(x)
+                          await anotar('borrado', `Borró un pago del ${fechaCorta(x.fecha)} (interés ${q(x.interes)}, abono ${q(x.abono)}) del préstamo ${nombreCaja(prestamo.caja)} de ${q(prestamo.monto)}`, {
+                            libreta: prestamo.libreta,
+                            monto: redondear(x.interes + x.abono),
+                          })
                         }}
                       >
                         borrar
@@ -132,10 +137,18 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
             <button
               className="text-xs text-red-600 hover:underline cursor-pointer"
               onClick={async () => {
-                if (!confirm('¿Eliminar este préstamo y todos sus pagos? No se puede deshacer.')) return
+                if (todos.some((x) => x.origenId === prestamo.id))
+                  return alert('Este préstamo fue reestructurado en otro. Elimine primero el préstamo nuevo.')
+                if (!confirm(`¿Eliminar este préstamo de ${q(prestamo.monto)} y sus ${mios.length} pagos? No se puede deshacer.`)) return
                 await db.transaction('rw', db.prestamos, db.pagos, async () => {
                   await db.pagos.where({ prestamoId: prestamo.id! }).delete()
                   await db.prestamos.delete(prestamo.id!)
+                  // Si venía de una reestructuración, el préstamo original vuelve a estar activo
+                  if (prestamo.origenId) await db.prestamos.update(prestamo.origenId, { estado: 'activo' })
+                })
+                await anotar('borrado', `Eliminó el préstamo ${nombreCaja(prestamo.caja)} de ${q(prestamo.monto)} del ${fechaCorta(prestamo.fecha)} con ${mios.length} pagos`, {
+                  libreta: prestamo.libreta,
+                  monto: prestamo.monto,
                 })
               }}
             >
@@ -184,6 +197,13 @@ function FormPago({ prestamo, pagos, onListo }: { prestamo: Prestamo; pagos: Pag
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault()
+        const err =
+          validarFecha(fecha) ??
+          (fecha < prestamo.fecha ? 'La fecha del pago no puede ser antes de la fecha del préstamo.' : null) ??
+          (fecha > hoyISO() ? 'La fecha del pago no puede ser en el futuro.' : null) ??
+          validarMonto(interes, 'el interés', { max: Math.max(est.interesMes * 3, 1) }) ??
+          validarMonto(abono, 'el abono')
+        if (err) return setError(err)
         const i = Number(interes) || 0
         const a = Number(abono) || 0
         if (!i && !a) return setError('Escriba el interés o el abono.')
@@ -203,6 +223,11 @@ function FormPago({ prestamo, pagos, onListo }: { prestamo: Prestamo; pagos: Pag
             nota: nota.trim() || undefined,
           })
           if (saldoDespues <= 0) await db.prestamos.update(prestamo.id!, { estado: 'pagado' })
+        })
+        const quien = (await db.personas.get(prestamo.libreta))?.nombre ?? `libreta ${prestamo.libreta}`
+        await anotar('pago', `${quien} · ${nombreCaja(prestamo.caja)} ${fechaCorta(fecha)}: interés ${q(i)}, abono ${q(a)}, queda debiendo ${q(saldoDespues)}`, {
+          libreta: prestamo.libreta,
+          monto: redondear(i + a),
         })
         onListo()
       }}
@@ -247,6 +272,7 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
   const [tasa, setTasa] = useState<number | ''>(prestamo.tasaMensual)
   const [plazo, setPlazo] = useState<number | ''>(prestamo.caja === 'chica' ? ajustes.plazoChica : ajustes.plazoGrande)
   const [nota, setNota] = useState('')
+  const [error, setError] = useState<string | null>(null)
   const nuevoMonto = redondear(est.saldo + (Number(extra) || 0))
 
   return (
@@ -254,6 +280,18 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault()
+        setError(null)
+        const err =
+          validarFecha(fecha) ??
+          (fecha < prestamo.fecha ? 'La fecha no puede ser antes de la fecha del préstamo.' : null) ??
+          validarMonto(interesFinal, 'el último interés', { max: Math.max(est.interesMes * 3, 1) }) ??
+          validarMonto(extra, 'el dinero extra', { max: ajustes.prestamoMax }) ??
+          validarTasa(tasa) ??
+          validarPlazo(plazo)
+        if (err) return setError(err)
+        if (est.saldo <= 0) return setError('Este préstamo ya no tiene saldo; no hay nada que reestructurar.')
+        if (prestamo.caja === 'chica' && nuevoMonto > ajustes.prestamoMax)
+          return setError(`El nuevo préstamo (${q(nuevoMonto)}) pasa del máximo de caja chica (${q(ajustes.prestamoMax)}).`)
         const sesion = await db.sesiones.where({ fecha }).first()
         await db.transaction('rw', db.pagos, db.prestamos, async () => {
           if (Number(interesFinal) > 0) {
@@ -282,6 +320,12 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
             nota: nota.trim() || 'Reestructuración',
           })
         })
+        const quien = (await db.personas.get(prestamo.libreta))?.nombre ?? `libreta ${prestamo.libreta}`
+        await anotar(
+          'prestamo',
+          `${quien} reestructuró su préstamo de ${nombreCaja(prestamo.caja)}: debía ${q(est.saldo)}${Number(extra) ? ` + ${q(Number(extra))} extra` : ''} → nuevo préstamo ${q(nuevoMonto)} al ${Number(tasa)}% por ${Number(plazo)} meses; último interés ${q(Number(interesFinal) || 0)} a caja chica`,
+          { libreta: prestamo.libreta, monto: nuevoMonto },
+        )
         onListo()
       }}
     >
@@ -311,6 +355,7 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
       <div className="rounded-xl bg-emerald-50 p-3 text-emerald-900">
         Nuevo préstamo: <b>{q(nuevoMonto)}</b> al {Number(tasa) || 0}% mensual ({q(redondear((nuevoMonto * (Number(tasa) || 0)) / 100))} al mes) por {Number(plazo) || 0} meses.
       </div>
+      {error && <Aviso tipo="error">{error}</Aviso>}
       <Boton type="submit" grande className="w-full">
         Reestructurar
       </Boton>
@@ -342,8 +387,6 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
 
   const m = Number(monto) || 0
   const avisos: string[] = []
-  if (caja === 'chica' && m > 0 && (m < ajustes.prestamoMin || m > ajustes.prestamoMax))
-    avisos.push(`En caja chica el préstamo es de ${q(ajustes.prestamoMin)} a ${q(ajustes.prestamoMax)}.`)
   if (info?.persona && m > info.ahorrado) avisos.push(`Pide más de lo que tiene ahorrado (${q(info.ahorrado)}). El máximo es según su ahorro.`)
   if (info?.activos.length) avisos.push(`Ya tiene ${info.activos.length} préstamo(s) activo(s).`)
 
@@ -354,7 +397,22 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
         e.preventDefault()
         setError(null)
         if (!info?.persona) return setError('Escriba un número de libreta que exista.')
-        if (m <= 0) return setError('Escriba el monto del préstamo.')
+        if (!info.persona.activo) return setError(`${info.persona.nombre} está retirado; no se le puede prestar.`)
+        const err =
+          validarMonto(monto, 'el monto del préstamo', { requerido: true }) ??
+          validarFecha(fecha, 'la fecha del préstamo') ??
+          validarTasa(tasa) ??
+          validarPlazo(plazo)
+        if (err) return setError(err)
+        if (m > ajustes.prestamoMax) return setError(`El monto máximo de préstamo es ${q(ajustes.prestamoMax)}.`)
+        if (caja === 'chica' && m < ajustes.prestamoMin) return setError(`En caja chica el préstamo mínimo es ${q(ajustes.prestamoMin)}.`)
+        if (fecha > hoyISO() && !confirm(`La fecha del préstamo (${fechaCorta(fecha)}) es en el futuro. ¿Seguro?`)) return
+        if (avisos.length && !confirm(`${avisos.join('\n')}\n\n¿Desea hacer el préstamo de todos modos?`)) return
+        await anotar(
+          'prestamo',
+          `Préstamo a ${info.persona.nombre}: ${nombreCaja(caja)} ${q(m)} al ${Number(tasa)}% mensual por ${Number(plazo)} meses (${fechaCorta(fecha)})`,
+          { libreta: n, monto: m },
+        )
         await db.prestamos.add({
           libreta: n,
           caja,

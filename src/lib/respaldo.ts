@@ -1,8 +1,8 @@
-import { db, type Persona } from '../db'
+import { anotar, db, type Persona } from '../db'
 import { hoyISO, limpiarNombre } from './formato'
 
 const CLAVE_ULTIMO = 'ultimo-respaldo'
-const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes'] as const
+const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial'] as const
 
 export function descargar(nombre: string, contenido: Blob) {
   const url = URL.createObjectURL(contenido)
@@ -19,8 +19,9 @@ export function descargar(nombre: string, contenido: Blob) {
 export async function exportarRespaldo() {
   const datos: Record<string, unknown[]> = {}
   for (const t of TABLAS) datos[t] = await db.table(t).toArray()
-  const archivo = { app: 'grupo-ahorro', version: 1, fecha: new Date().toISOString(), datos }
+  const archivo = { app: 'grupo-ahorro', version: 2, fecha: new Date().toISOString(), datos }
   descargar(`respaldo-ahorro-${hoyISO()}.json`, new Blob([JSON.stringify(archivo)], { type: 'application/json' }))
+  await anotar('datos', 'Se descargó un respaldo')
   try {
     localStorage.setItem(CLAVE_ULTIMO, hoyISO())
   } catch {
@@ -38,16 +39,31 @@ export function ultimoRespaldo(): string | null {
 
 /** Reemplaza todos los datos con los del archivo. */
 export async function importarRespaldo(archivo: File) {
-  const texto = await archivo.text()
-  const json = JSON.parse(texto)
+  if (archivo.size > 50 * 1024 * 1024) throw new Error('El archivo es demasiado grande para ser un respaldo.')
+  let json: { app?: string; fecha?: string; datos?: Record<string, unknown> }
+  try {
+    json = JSON.parse(await archivo.text())
+  } catch {
+    throw new Error('El archivo está dañado o no es un respaldo (.json).')
+  }
   if (json?.app !== 'grupo-ahorro' || !json.datos) throw new Error('El archivo no es un respaldo de esta aplicación.')
+  // Revisar que cada tabla sea una lista y que los ahorradores tengan libreta y nombre
+  for (const t of TABLAS) {
+    const v = json.datos[t]
+    if (v !== undefined && !Array.isArray(v)) throw new Error(`El respaldo está dañado (sección “${t}”).`)
+  }
+  const personas = (json.datos.personas ?? []) as Partial<Persona>[]
+  if (personas.some((p) => !Number.isInteger(p.libreta) || !p.nombre)) throw new Error('El respaldo tiene ahorradores sin número de libreta o sin nombre.')
+
+  const datos = json.datos
   await db.transaction('rw', TABLAS.map((t) => db.table(t)), async () => {
     for (const t of TABLAS) {
       await db.table(t).clear()
-      const filas = json.datos[t]
+      const filas = datos[t]
       if (Array.isArray(filas) && filas.length) await db.table(t).bulkAdd(filas)
     }
   })
+  await anotar('datos', `Se cargó un respaldo del ${json.fecha ? new Date(json.fecha).toLocaleString('es-GT') : '¿?'} (${personas.length} ahorradores)`)
 }
 
 /**

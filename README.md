@@ -37,6 +37,8 @@ y el teléfono no borra los datos.
   multas pendientes, intereses y abonos de préstamos.
 - **🔒 Admin**: PIN (inicial `1234`, cámbielo en Ajustes) o **huella / Face ID** (se activa en Ajustes → Celular).
 - **Respaldo**: Ajustes → *Descargar respaldo*, cada semana. Los datos viven solo en el aparato.
+- **Reportes (PDF y Excel)**: listado de la semana, reporte por mes o del ciclo (lo que entró, lo acumulado y a quién pertenece cada cosa), cierre y reparto, historial de todo lo que se hizo, estado de cuenta de cada libreta, lista de ahorradores, préstamos y calendario.
+- **Validaciones**: no deja guardar datos incompletos o imposibles (montos negativos, abonos mayores a la deuda, préstamos fuera del máximo, nombres incompletos, teléfonos mal escritos, fechas fuera de orden) y pide confirmación en situaciones raras (persona retirada, fuera de horario, reunión futura).
 
 ## Reglas del grupo que aplica la app
 

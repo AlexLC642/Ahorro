@@ -70,9 +70,10 @@ export function diaSemana(f: FechaISO): number {
 
 const fmtQ = new Intl.NumberFormat('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** Q 1,234.50 */
+/** Q 1,234.50  ·  -Q 50.00 */
 export function q(n: number | undefined | null): string {
-  return `Q ${fmtQ.format(n ?? 0)}`
+  const v = n ?? 0
+  return v < 0 ? `-Q ${fmtQ.format(-v)}` : `Q ${fmtQ.format(v)}`
 }
 
 export function redondear(n: number): number {
@@ -88,12 +89,18 @@ export function normalizar(s: string): string {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 }
 
-/** "  rosa   ical " -> "Rosa Ical" */
+const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'da', 'van', 'von'])
+
+/** "  rosa   ical " -> "Rosa Ical" · "ana DEL rosario" -> "Ana del Rosario" */
 export function limpiarNombre(s: string): string {
   return s
     .trim()
     .replace(/\s+/g, ' ')
     .split(' ')
-    .map((p) => (p.length > 2 || /^[A-ZÁÉÍÓÚÑ]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p))
+    .map((p, i) => {
+      const min = p.toLowerCase()
+      if (i > 0 && PARTICULAS.has(min)) return min
+      return min.charAt(0).toUpperCase() + min.slice(1)
+    })
     .join(' ')
 }

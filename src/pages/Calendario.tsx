@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type Sesion } from '../db'
+import { anotar, db, type Sesion } from '../db'
 import { useToast } from '../lib/hooks'
+import { useAjustes } from '../lib/contexto'
+import { descargarPDF } from '../lib/pdf'
+import { exportarExcel } from '../lib/respaldo'
+import Exportar from '../components/Exportar'
 import { fechaCorta, fechaLarga, hoyISO, NOMBRE_DIA, deISO } from '../lib/formato'
 import { esFechaMovida, ordenarSesiones } from '../lib/sesiones'
 import { Aviso, Boton, Campo, Entrada, Insignia, Modal, Tarjeta, Toast } from '../components/ui'
 
 export default function Calendario() {
   const [toast, mostrar] = useToast()
+  const ajustes = useAjustes()
   const [editando, setEditando] = useState<Sesion | null>(null)
   const d = useLiveQuery(async () => {
     const [sesiones, asistencias] = await Promise.all([db.sesiones.toArray(), db.asistencias.toArray()])
@@ -19,13 +24,62 @@ export default function Calendario() {
   const hoy = hoyISO()
   let n = 0
 
+  const filasExport = (() => {
+    let k = 0
+    return d.sesiones.map((s) => {
+      const cancelada = s.estado === 'cancelada'
+      if (!cancelada) k++
+      return {
+        num: cancelada ? '' : String(k),
+        fecha: fechaLarga(s.fecha),
+        original: esFechaMovida(s) ? fechaCorta(s.fechaOriginal) : '',
+        estado: cancelada ? 'Cancelada' : s.estado === 'cerrada' ? 'Cerrada' : s.fecha < hoy ? 'Sin cerrar' : 'Pendiente',
+        nota: s.nota ?? '',
+        llegaron: d.conteo.get(s.id!) ?? 0,
+      }
+    })
+  })()
+
+  const pdf = () =>
+    descargarPDF(
+      {
+        archivo: `calendario-${ajustes.fechaInicio.slice(0, 4)}-${ajustes.fechaCierre.slice(0, 4)}.pdf`,
+        titulo: 'Calendario de reuniones',
+        subtitulo: `Ciclo del ${fechaCorta(ajustes.fechaInicio)} al ${fechaCorta(ajustes.fechaCierre)} · horario ${ajustes.horaInicio} a ${ajustes.horaLimite} sin multa`,
+        bloques: [
+          {
+            columnas: [
+              { t: '#', tipo: 'n', ancho: 9 },
+              { t: 'Fecha de la reunión' },
+              { t: 'En lugar del', ancho: 22 },
+              { t: 'Estado', ancho: 20 },
+              { t: 'Nota' },
+              { t: 'Llegaron', tipo: 'n', ancho: 16 },
+            ],
+            filas: filasExport.map((f) => [f.num, f.fecha, f.original, f.estado, f.nota, f.llegaron || '']),
+          },
+        ],
+      },
+      ajustes,
+    )
+  const excel = () =>
+    exportarExcel('calendario.xlsx', [
+      {
+        nombre: 'Calendario',
+        filas: filasExport.map((f) => ({ '#': f.num, Fecha: f.fecha, 'En lugar del': f.original, Estado: f.estado, Nota: f.nota, Llegaron: f.llegaron })),
+      },
+    ])
+
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-2xl font-bold">Calendario de reuniones</h2>
-        <p className="text-sm text-gray-500">
-          Las reuniones son los viernes. Si un viernes es feriado (Semana Santa, 15 de septiembre, etc.), toque <b>Cambiar día</b> para pasarla a otra fecha.
-        </p>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex-1 min-w-60">
+          <h2 className="text-2xl font-bold">Calendario de reuniones</h2>
+          <p className="text-sm text-gray-500">
+            Las reuniones son los viernes. Si un viernes es feriado (Semana Santa, 15 de septiembre, etc.), toque <b>Cambiar día</b> para pasarla a otra fecha.
+          </p>
+        </div>
+        <Exportar pdf={pdf} excel={excel} />
       </div>
 
       <Tarjeta>
@@ -112,6 +166,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
         disabled={!fecha || choca}
         onClick={async () => {
           await db.sesiones.update(sesion.id!, { fecha, nota: nota.trim() || undefined, estado: sesion.estado === 'cancelada' ? 'pendiente' : sesion.estado })
+          await anotar('reunion', `Movió la reunión del ${fechaCorta(sesion.fechaOriginal)} al ${fechaCorta(fecha)}${nota.trim() ? ` (${nota.trim()})` : ''}`)
           onListo(`Reunión pasada al ${fechaCorta(fecha)}`)
         }}
       >
@@ -123,6 +178,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
             variante="secundario"
             onClick={async () => {
               await db.sesiones.update(sesion.id!, { fecha: sesion.fechaOriginal, nota: undefined })
+              await anotar('reunion', `Regresó la reunión a su fecha original ${fechaCorta(sesion.fechaOriginal)}`)
               onListo('Regresó a su fecha original')
             }}
           >
@@ -134,6 +190,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
             variante="secundario"
             onClick={async () => {
               await db.sesiones.update(sesion.id!, { estado: 'pendiente' })
+              await anotar('reunion', `Volvió a activar la reunión del ${fechaCorta(sesion.fecha)}`)
               onListo('Reunión activada')
             }}
           >
@@ -148,6 +205,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
             onClick={async () => {
               if (!confirm('¿Cancelar esta reunión? No habrá reunión esa semana.')) return
               await db.sesiones.update(sesion.id!, { estado: 'cancelada', nota: nota.trim() || 'Sin reunión' })
+              await anotar('reunion', `Canceló la reunión del ${fechaCorta(sesion.fecha)}`)
               onListo('Reunión cancelada')
             }}
           >
