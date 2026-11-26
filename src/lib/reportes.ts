@@ -1,4 +1,4 @@
-import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type FechaISO, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion } from '../db'
+import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type FechaISO, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Salida, type Sesion } from '../db'
 import { deISO, fechaCorta, redondear, sumar } from './formato'
 import { nombreCaja } from './prestamos'
 
@@ -14,18 +14,28 @@ export interface Datos {
   multas: Multa[]
   prestamos: Prestamo[]
   pagos: PagoPrestamo[]
+  salidas: Salida[]
 }
 
 export async function cargarDatos(): Promise<Datos> {
-  const [personas, sesiones, asistencias, multas, prestamos, pagos] = await Promise.all([
+  const [personas, sesiones, asistencias, multas, prestamos, pagos, salidas] = await Promise.all([
     db.personas.toArray(),
     db.sesiones.toArray(),
     db.asistencias.toArray(),
     db.multas.toArray(),
     db.prestamos.toArray(),
     db.pagos.toArray(),
+    db.salidas.toArray(),
   ])
-  return { personas: personas.sort((a, b) => a.libreta - b.libreta), sesiones: sesiones.sort((a, b) => a.fecha.localeCompare(b.fecha)), asistencias, multas, prestamos, pagos }
+  return {
+    personas: personas.sort((a, b) => a.libreta - b.libreta),
+    sesiones: sesiones.sort((a, b) => a.fecha.localeCompare(b.fecha)),
+    asistencias,
+    multas,
+    prestamos,
+    pagos,
+    salidas,
+  }
 }
 
 // ---------- Periodos ----------

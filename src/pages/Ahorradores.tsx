@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { anotar, db, obtenerAjustes, type Persona } from '../db'
@@ -13,7 +14,7 @@ import { ThOrden, useOrden } from '../components/Orden'
 import { FileUp, Search, UserPlus } from 'lucide-react'
 import { estadoPrestamo } from '../lib/prestamos'
 import { leerListadoExcel } from '../lib/respaldo'
-import { Aviso, Boton, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio } from '../components/ui'
+import { Aviso, Boton, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio, EsqueletoPagina } from '../components/ui'
 import FormPersona from '../components/FormPersona'
 
 export default function Ahorradores() {
@@ -53,7 +54,8 @@ export default function Ahorradores() {
   // Ordenar tocando los encabezados (y el PDF/Excel salen en ese mismo orden)
   const orden = useOrden(filas, { libreta: (f) => f.p.libreta, nombre: (f) => f.p.nombre, telefono: (f) => f.p.telefono, ahorro: (f) => f.ahorro, deuda: (f) => f.deuda || null }, 'libreta')
 
-  if (!datos) return null
+  useCargando(!datos)
+  if (!datos) return <EsqueletoPagina />
   const totalActivos = datos.personas.filter((p) => p.activo).length
 
   const pdf = () =>

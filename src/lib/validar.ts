@@ -91,6 +91,7 @@ export function validarAjustes(a: Ajustes): string | null {
     [a.cuotaRifa, 'la rifa'],
     [a.prestamoMin, 'el préstamo mínimo'],
     [a.prestamoMax, 'el préstamo máximo'],
+    [a.saldoInicial ?? 0, 'el dinero en caja al empezar'],
     ...Object.entries(a.multas).map(([k, v]) => [v, `la multa “${k}”`] as [number, string]),
   ]
   for (const [v, n] of montos) {

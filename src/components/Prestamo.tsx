@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { anotar, db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
 import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/validar'
+import { disponibleAl, useCaja } from '../lib/caja'
+import { ChevronDown, Loader2, Wallet } from 'lucide-react'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { fechaCorta, fechaMedia, hoyISO, q, redondear, sumar, sumarMeses } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
@@ -411,6 +413,9 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
   const [nota, setNota] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [guardando, setGuardando] = useState(false)
+  const [verCaja, setVerCaja] = useState(false)
+  // Dinero disponible en caja (para saber si alcanza para el préstamo)
+  const libro = useCaja()
 
   const n = Number(libreta)
   const info = useLiveQuery(async () => {
@@ -436,6 +441,9 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
   if (info?.persona && m > info.ahorrado) avisos.push(`Pide más de lo que tiene ahorrado (${q(info.ahorrado)}).`)
   if (info?.activos.length) avisos.push(`Ya tiene ${info.activos.length} préstamo${info.activos.length > 1 ? 's' : ''} activo${info.activos.length > 1 ? 's' : ''}.`)
   if (fecha > hoyISO()) avisos.push(`La fecha (${fechaCorta(fecha)}) todavía no llega.`)
+  const disponible = libro ? disponibleAl(libro, fecha) : null
+  if (disponible != null && m > disponible) avisos.push(`No alcanza: en caja hay ${q(disponible)} (faltan ${q(redondear(m - disponible))}).`)
+  const ultimasReuniones = libro ? libro.dias.filter((r) => r.fecha <= fecha && (r.entra || r.sale)).slice(-6).reverse() : []
 
   const listo = !!info?.persona && info.persona.activo && m > 0 && !errorMonto
 
@@ -533,6 +541,48 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
         ) : (
           <p className="text-xs text-gray-500 mt-1.5">{caja === 'chica' ? `De ${q(ajustes.prestamoMin)} a ${q(ajustes.prestamoMax)}` : `Hasta ${q(ajustes.prestamoMax)}`}</p>
         )}
+
+        {/* Cuánto dinero hay en caja para prestar */}
+        <div className="mt-3 rounded-lg border border-gray-200">
+          <button type="button" onClick={() => setVerCaja(!verCaja)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left cursor-pointer">
+            <Wallet className="size-4 text-gray-400" />
+            <span className="flex-1 text-sm text-gray-600">Disponible en caja al {fechaCorta(fecha)}</span>
+            {disponible == null ? (
+              <Loader2 className="size-4 animate-spin text-gray-400" />
+            ) : (
+              <span className={`font-semibold tabular-nums ${m > disponible ? 'text-red-600' : 'text-gray-900'}`}>{q(disponible)}</span>
+            )}
+            <ChevronDown className={`size-4 text-gray-400 transition-transform ${verCaja ? 'rotate-180' : ''}`} />
+          </button>
+          {verCaja && (
+            <div className="animate-entrada border-t border-gray-100 px-3.5 py-2">
+              {ultimasReuniones.length === 0 ? (
+                <p className="py-1 text-xs text-gray-400">Todavía no ha entrado dinero{libro?.saldoInicial ? ` (saldo inicial ${q(libro.saldoInicial)})` : ''}.</p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-gray-400">
+                      <th className="py-1 text-left font-medium">Fecha</th>
+                      <th className="py-1 text-right font-medium">Entró</th>
+                      <th className="py-1 text-right font-medium">Salió</th>
+                      <th className="py-1 text-right font-medium">Quedó</th>
+                    </tr>
+                  </thead>
+                  <tbody className="tabular-nums">
+                    {ultimasReuniones.map((r) => (
+                      <tr key={r.fecha}>
+                        <td className="py-1 text-gray-600">{fechaMedia(r.fecha)}</td>
+                        <td className="py-1 text-right text-emerald-700">{r.entra ? q(r.entra) : ''}</td>
+                        <td className="py-1 text-right text-red-600">{r.sale ? q(r.sale) : ''}</td>
+                        <td className="py-1 text-right font-medium text-gray-900">{q(r.disponible)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 4. Condiciones */}
@@ -594,7 +644,7 @@ export function FormPrestamo({ libretaInicial, onListo }: { libretaInicial?: num
       )}
       {error && <Aviso tipo="error">{error}</Aviso>}
 
-      <Boton type="submit" grande className="w-full" disabled={!listo || guardando}>
+      <Boton type="submit" grande className="w-full" disabled={!listo} cargando={guardando}>
         {avisos.length && listo ? 'Prestar de todos modos' : 'Guardar préstamo'}
       </Boton>
     </form>

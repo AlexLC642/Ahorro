@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { anotar, db, type Persona, type Sesion } from '../db'
@@ -6,8 +7,9 @@ import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, q, sumar } from '../lib/formato'
 import { esFechaMovida, numeroSemana, ordenarSesiones, sesionSugerida } from '../lib/sesiones'
-import { Aviso, Boton, Insignia, Modal, Selector, Tarjeta, Toast } from '../components/ui'
-import { ArrowRight, CalendarDays, Hash, Lock, LockOpen, Search, UserPlus } from 'lucide-react'
+import { Aviso, Boton, Insignia, Modal, Selector, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
+import { ArrowRight, CalendarDays, Hash, Lock, LockOpen, Search, UserPlus, Wallet } from 'lucide-react'
+import { disponibleAl, useCaja } from '../lib/caja'
 import PanelPersona from '../components/PanelPersona'
 import FormPersona from '../components/FormPersona'
 
@@ -75,8 +77,10 @@ export default function Asistencia() {
   }
   const totalDia = totales.ahorro + totales.cajaChica + totales.rifa + totales.multas + totales.intereses + totales.abonos
 
+  const libro = useCaja()
+  useCargando(!sesion)
   if (!sesion) {
-    return <Aviso>Preparando el calendario de reuniones…</Aviso>
+    return <EsqueletoPagina />
   }
 
   const cancelada = sesion.estado === 'cancelada'
@@ -268,6 +272,19 @@ export default function Asistencia() {
                   <dd className="num text-base font-semibold text-emerald-700">{q(totalDia)}</dd>
                 </div>
               </dl>
+              {/* Dinero disponible al terminar este día: sirve para decidir préstamos */}
+              <div className="mt-4 flex items-center gap-3 rounded-lg bg-gray-50 px-3.5 py-3">
+                <Wallet className="size-4 text-gray-400" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs text-gray-500">Disponible en caja al {fechaMedia(sesion.fecha)}</div>
+                  <div className="font-semibold tabular-nums text-gray-900">{libro ? q(disponibleAl(libro, sesion.fecha)) : '…'}</div>
+                </div>
+                {esAdmin && (
+                  <Link to="/reportes?vista=caja" className="text-xs font-medium text-emerald-700 hover:underline">
+                    Ver caja
+                  </Link>
+                )}
+              </div>
               {esAdmin && (
                 <Boton variante="secundario" icono={sesion.estado === 'cerrada' ? LockOpen : Lock} className="w-full mt-5" onClick={() => setCerrando(true)}>
                   {sesion.estado === 'cerrada' ? 'Reabrir el día' : 'Cerrar el día'}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useSearchParams } from 'react-router-dom'
 import Calendario from './Calendario'
@@ -10,7 +11,7 @@ import { useToast } from '../lib/hooks'
 import { fechaCorta, NOMBRE_DIA } from '../lib/formato'
 import { generarCalendario } from '../lib/sesiones'
 import { exportarRespaldo, importarRespaldo, ultimoRespaldo } from '../lib/respaldo'
-import { Aviso, Boton, Campo, Encabezado, Entrada, EntradaDigitos, EntradaQ, Segmentado, Selector, Tarjeta, Toast } from '../components/ui'
+import { Aparecer, Aviso, Boton, Campo, Encabezado, Entrada, EntradaDigitos, EntradaQ, Segmentado, Selector, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
 import { CalendarDays, CheckCircle2, CircleAlert, Download, Fingerprint, HandCoins, HardDriveDownload, Smartphone, Upload, Users, Wallet } from 'lucide-react'
 
 function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar: (m: string) => void }) {
@@ -93,7 +94,8 @@ function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar
 export default function Ajustes() {
   // undefined = todavía cargando; null = nunca se han guardado
   const guardados = useLiveQuery(() => db.ajustes.get('ajustes').then((x) => x ?? null))
-  if (guardados === undefined) return null
+  useCargando(guardados === undefined)
+  if (guardados === undefined) return <EsqueletoPagina />
   return <FormAjustes inicial={guardados ? completarAjustes(guardados) : AJUSTES_INICIALES} />
 }
 
@@ -138,6 +140,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
       ahorroMax: 'ahorro máx.',
       cuotaCajaChica: 'caja chica',
       cuotaRifa: 'rifa',
+      saldoInicial: 'saldo inicial de caja',
       tasaChica: 'interés c. chica',
       tasaGrande: 'interés c. grande',
       plazoChica: 'plazo c. chica',
@@ -172,6 +175,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
         ]}
       />
 
+      <Aparecer key={seccion}>
       {seccion === 'calendario' && <Calendario incrustado />}
 
       {seccion === 'datos' && (
@@ -286,6 +290,11 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
                 <EntradaQ valor={a.cuotaRifa} onCambio={(v) => set('cuotaRifa', num(v))} />
               </Campo>
             </div>
+            <div className="mt-4 max-w-xs">
+              <Campo etiqueta="Dinero en caja al empezar el ciclo" ayuda="Si ya había dinero guardado, escríbalo para que la caja cuadre">
+                <EntradaQ valor={a.saldoInicial} onCambio={(v) => set('saldoInicial', num(v))} />
+              </Campo>
+            </div>
           </Tarjeta>
 
           <Tarjeta titulo="Multas" icono={CircleAlert}>
@@ -341,6 +350,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
           </div>
         </div>
       )}
+      </Aparecer>
       <Toast mensaje={toast} />
     </div>
   )

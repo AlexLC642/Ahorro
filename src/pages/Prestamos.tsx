@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, CalendarClock, ChevronRight, HandCoins, Plus, Search } from 'lucide-react'
@@ -10,7 +11,8 @@ import { descargarPDF } from '../lib/pdf'
 import { exportarExcel } from '../lib/respaldo'
 import { cuandoPagar, estadoPrestamo, nombreCaja, ordinal, reunionParaPagar, type EstadoPrestamo } from '../lib/prestamos'
 import Exportar from '../components/Exportar'
-import { Boton, Encabezado, Entrada, Insignia, Modal, Resumen, Segmentado, Tarjeta, Toast } from '../components/ui'
+import { useCaja } from '../lib/caja'
+import { Boton, Encabezado, Entrada, Insignia, Modal, Resumen, Segmentado, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
 import { FormPrestamo, numeroPrestamo } from '../components/Prestamo'
 import { ThOrden, useOrden } from '../components/Orden'
 import type { Persona, Prestamo } from '../db'
@@ -54,6 +56,7 @@ export default function Prestamos() {
   const [caja, setCaja] = useState<FiltroCaja>('todas')
   const [buscar, setBuscar] = useState('')
   const [nuevo, setNuevo] = useState(false)
+  const libro = useCaja()
 
   const d = useLiveQuery(async () => {
     const [prestamos, pagos, personas] = await Promise.all([db.prestamos.toArray(), db.pagos.toArray(), db.personas.toArray()])
@@ -93,7 +96,8 @@ export default function Prestamos() {
     'pago',
   )
 
-  if (!d) return null
+  useCargando(!d)
+  if (!d) return <EsqueletoPagina />
 
   const nuevoPrestamo = () => (esAdmin ? setNuevo(true) : setPidePin(true))
   const estadoTexto = ({ p, est }: Fila) =>
@@ -189,7 +193,7 @@ export default function Prestamos() {
         items={[
           { etiqueta: 'Préstamos activos', valor: activos.length },
           { etiqueta: 'Por cobrar', valor: q(sumar(activos, (f) => f.est.saldo)), color: activos.length ? 'text-amber-700' : 'text-gray-300' },
-          { etiqueta: 'Intereses cobrados', valor: q(sumar(todas, (f) => f.est.totalIntereses)) },
+          { etiqueta: 'Disponible en caja', valor: libro ? q(libro.disponible) : '…', color: libro && libro.disponible < 0 ? 'text-red-600' : 'text-emerald-700' },
           { etiqueta: 'Atrasados', valor: atrasados.length, color: atrasados.length ? 'text-red-600' : 'text-gray-300' },
         ]}
       />

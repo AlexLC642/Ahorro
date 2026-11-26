@@ -103,6 +103,8 @@ export interface Ajustes {
   prestamoMin: number
   prestamoMax: number
   pinAdmin: string
+  /** Dinero que ya había en caja al empezar el ciclo */
+  saldoInicial: number
   presidenta?: string
   responsable?: string
   /** Reparto al cierre: los intereses de caja chica se dividen entre los integrantes. */
@@ -141,6 +143,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   prestamoMin: 1000,
   prestamoMax: 5000,
   pinAdmin: '1234',
+  saldoInicial: 0,
   // Al cierre se entrega todo: intereses de caja chica + los Q5 semanales (caja chica + rifa) + multas
   reparto: {
     soloConPrestamoChica: false,
@@ -159,7 +162,16 @@ export const NOMBRE_MULTA: Record<TipoMulta, string> = {
   otra: 'Otra',
 }
 
-export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 'pago' | 'multa' | 'reunion' | 'ajustes' | 'datos' | 'borrado'
+/** Dinero que sale de la caja y no es préstamo: gastos, devolución de ahorro a quien se retira, etc. */
+export interface Salida {
+  id?: number
+  fecha: FechaISO
+  monto: number
+  motivo: string
+  libreta?: number // si es para una persona (ej. devolución de ahorro)
+}
+
+export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 'pago' | 'multa' | 'reunion' | 'ajustes' | 'datos' | 'borrado' | 'salida'
 
 /** Bitácora: cada cambio que se hace queda anotado con fecha y hora. */
 export interface Historial {
@@ -184,10 +196,12 @@ export const NOMBRE_HISTORIAL: Record<TipoHistorial, string> = {
   ajustes: 'Ajustes',
   datos: 'Datos',
   borrado: 'Borrado',
+  salida: 'Salida de dinero',
 }
 
 class AhorroDB extends Dexie {
   historial!: EntityTable<Historial, 'id'>
+  salidas!: EntityTable<Salida, 'id'>
   personas!: EntityTable<Persona, 'libreta'>
   sesiones!: EntityTable<Sesion, 'id'>
   asistencias!: EntityTable<Asistencia, 'id'>
@@ -210,6 +224,9 @@ class AhorroDB extends Dexie {
     })
     this.version(2).stores({
       historial: '++id, fecha, tipo, libreta',
+    })
+    this.version(3).stores({
+      salidas: '++id, fecha, libreta',
     })
   }
 }

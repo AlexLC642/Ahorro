@@ -2,7 +2,7 @@ import { anotar, db, type Persona } from '../db'
 import { hoyISO, limpiarNombre } from './formato'
 
 const CLAVE_ULTIMO = 'ultimo-respaldo'
-const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial'] as const
+const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial', 'salidas'] as const
 
 export function descargar(nombre: string, contenido: Blob) {
   const url = URL.createObjectURL(contenido)

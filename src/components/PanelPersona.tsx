@@ -451,7 +451,7 @@ function Formulario({
           <button type="button" onClick={() => onListo()} className="hidden sm:block h-12 rounded-lg px-4 text-sm font-medium text-gray-300 hover:bg-white/10 hover:text-white cursor-pointer">
             Cancelar
           </button>
-          <Boton type="submit" grande icono={Check} variante="secundario" className="!border-0" disabled={guardando}>
+          <Boton type="submit" grande icono={Check} variante="secundario" className="!border-0" cargando={guardando}>
             {existente ? 'Guardar cambios' : 'Guardar'}
           </Boton>
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useOcupado } from './lib/carga'
 import {
   BarChart3,
   CheckCircle2,
@@ -23,7 +24,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import { llaveGuardada } from './lib/biometria'
 import { useInstalar } from './lib/instalar'
-import { Boton, BotonIcono, EntradaDigitos, Modal } from './components/ui'
+import { BarraCarga, Boton, BotonIcono, EntradaDigitos, EsqueletoPagina, Modal } from './components/ui'
 import Asistencia from './pages/Asistencia'
 import Ahorradores from './pages/Ahorradores'
 import Libreta from './pages/Libreta'
@@ -63,6 +64,7 @@ export default function App() {
   const ajustes = useAjustes()
   const { esAdmin, salirAdmin, pidePin, setPidePin } = useAdmin()
   const enLinea = useEnLinea()
+  const ubicacion = useLocation()
 
   useEffect(() => {
     generarCalendario()
@@ -140,8 +142,11 @@ export default function App() {
         <AvisoInstalar />
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-[calc(var(--nav-h)+1.5rem)]">
-          {/* No se muestra nada hasta tener el calendario: las fechas de pago dependen de él */}
+          {/* Mientras llega el calendario se ve la forma de la página (las fechas de pago dependen de él) */}
+          {!reuniones && <EsqueletoPagina />}
           {reuniones && (
+          // Cada pantalla entra con una animación corta al cambiar de sección
+          <div key={ubicacion.pathname} className="animate-entrada">
           <Routes key={claveCalendario.length + ':' + hashCorto(claveCalendario)}>
             <Route path="/" element={<Asistencia />} />
             <Route path="/ahorradores" element={<Ahorradores />} />
@@ -153,6 +158,7 @@ export default function App() {
             {esAdmin && <Route path="/ajustes" element={<Ajustes />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </div>
           )}
         </main>
       </div>
@@ -182,7 +188,28 @@ export default function App() {
         </div>
       </nav>
 
+      <BarraGlobal />
       <PedirPin abierto={pidePin} onCerrar={() => setPidePin(false)} />
+    </div>
+  )
+}
+
+/** Barra de carga arriba de todo. Solo aparece si algo tarda más de un instante (no parpadea). */
+function BarraGlobal() {
+  const ocupado = useOcupado()
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    if (!ocupado) {
+      setVisible(false)
+      return
+    }
+    const t = setTimeout(() => setVisible(true), 150)
+    return () => clearTimeout(t)
+  }, [ocupado])
+  if (!visible) return null
+  return (
+    <div className="no-imprimir animate-fondo pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] lg:left-64">
+      <BarraCarga />
     </div>
   )
 }

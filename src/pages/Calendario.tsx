@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { anotar, db, type Sesion } from '../db'
 import { useToast } from '../lib/hooks'
@@ -8,7 +9,7 @@ import { exportarExcel } from '../lib/respaldo'
 import Exportar from '../components/Exportar'
 import { fechaCorta, fechaLarga, hoyISO, NOMBRE_DIA, deISO } from '../lib/formato'
 import { esFechaMovida, ordenarSesiones } from '../lib/sesiones'
-import { Aviso, Boton, Campo, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast } from '../components/ui'
+import { Aviso, Boton, Campo, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
 
 /** incrustado = se muestra dentro de Ajustes (sin título grande) */
 export default function Calendario({ incrustado }: { incrustado?: boolean } = {}) {
@@ -21,7 +22,8 @@ export default function Calendario({ incrustado }: { incrustado?: boolean } = {}
     for (const a of asistencias) conteo.set(a.sesionId, (conteo.get(a.sesionId) ?? 0) + 1)
     return { sesiones: ordenarSesiones(sesiones), conteo }
   })
-  if (!d) return null
+  useCargando(!d)
+  if (!d) return <EsqueletoPagina />
   const hoy = hoyISO()
   let n = 0
 

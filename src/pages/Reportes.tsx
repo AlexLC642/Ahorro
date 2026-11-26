@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { db, NOMBRE_HISTORIAL, type Ajustes, type TipoHistorial } from '../db'
@@ -9,12 +10,15 @@ import { exportarExcel } from '../lib/respaldo'
 import { calcularCierre } from '../lib/cierre'
 import { descargarPDF } from '../lib/pdf'
 import { cargarDatos, listadoSemana, periodoActual, periodosDelCiclo, resumenPeriodo, type Datos } from '../lib/reportes'
-import { Boton, Dato, Encabezado, Entrada, Selector, Tarjeta, Vacio } from '../components/ui'
+import { Aparecer, Boton, Dato, Encabezado, Entrada, Segmentado, Selector, Tarjeta, Vacio, EsqueletoPagina } from '../components/ui'
 import Exportar from '../components/Exportar'
 import { ThOrden, useOrden } from '../components/Orden'
+import VistaCaja from '../components/VistaCaja'
+import { useSearchParams } from 'react-router-dom'
 
-type Vista = 'semana' | 'mes' | 'cierre' | 'historial'
+type Vista = 'caja' | 'semana' | 'mes' | 'cierre' | 'historial'
 const VISTAS: [Vista, string][] = [
+  ['caja', 'Caja'],
   ['semana', 'Listado de la semana'],
   ['mes', 'Por mes / ciclo'],
   ['cierre', 'Cierre y reparto'],
@@ -23,30 +27,25 @@ const VISTAS: [Vista, string][] = [
 
 export default function Reportes() {
   const ajustes = useAjustes()
-  const [vista, setVista] = useState<Vista>('semana')
+  // La pestaña va en la dirección (?vista=caja) para poder llegar directo desde otras pantallas
+  const [params, setParams] = useSearchParams()
+  const vista: Vista = VISTAS.some(([v]) => v === params.get('vista')) ? (params.get('vista') as Vista) : 'caja'
+  const setVista = (v: Vista) => setParams({ vista: v }, { replace: true })
   const d = useLiveQuery(cargarDatos)
-  if (!d) return null
+  useCargando(!d)
+  if (!d) return <EsqueletoPagina />
 
   return (
     <div className="space-y-4">
-      <Encabezado titulo="Reportes" descripcion="Todo se puede descargar en PDF o Excel" />
-      <div className="no-imprimir -mx-4 sm:mx-0 overflow-x-auto px-4 sm:px-0">
-        <div className="inline-flex rounded-lg bg-gray-100 p-1">
-          {VISTAS.map(([v, t]) => (
-            <button
-              key={v}
-              onClick={() => setVista(v)}
-              className={`whitespace-nowrap rounded-md px-3 sm:px-4 py-1.5 text-sm font-medium cursor-pointer transition-colors ${vista === v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      </div>
-      {vista === 'semana' && <VistaSemana d={d} ajustes={ajustes} />}
-      {vista === 'mes' && <VistaPeriodo d={d} ajustes={ajustes} />}
-      {vista === 'cierre' && <VistaCierre d={d} ajustes={ajustes} />}
-      {vista === 'historial' && <VistaHistorial ajustes={ajustes} />}
+      <Encabezado titulo="Reportes" descripcion="Caja, listados, meses, cierre e historial · todo se descarga en PDF o Excel" />
+      <Segmentado className="no-imprimir" valor={vista} onCambio={setVista} opciones={VISTAS.map(([v, t]) => ({ v, t }))} />
+      <Aparecer key={vista} className="space-y-4">
+        {vista === 'caja' && <VistaCaja d={d} ajustes={ajustes} />}
+        {vista === 'semana' && <VistaSemana d={d} ajustes={ajustes} />}
+        {vista === 'mes' && <VistaPeriodo d={d} ajustes={ajustes} />}
+        {vista === 'cierre' && <VistaCierre d={d} ajustes={ajustes} />}
+        {vista === 'historial' && <VistaHistorial ajustes={ajustes} />}
+      </Aparecer>
     </div>
   )
 }

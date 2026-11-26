@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { anotar, db, NOMBRE_MULTA, type TipoMulta } from '../db'
@@ -14,7 +15,7 @@ import { movimientosPersona, type Datos, type Movimiento } from '../lib/reportes
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { numeroPrestamo } from '../components/Prestamo'
 import { ArrowLeft, Check, Clock, FileSpreadsheet, FileText, Phone, Plus, X } from 'lucide-react'
-import { Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Segmentado, Selector, Tarjeta, Toast } from '../components/ui'
+import { Aparecer, Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Segmentado, Selector, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
 import FormPersona from '../components/FormPersona'
 import { FormPrestamo, TarjetaPrestamo } from '../components/Prestamo'
 
@@ -51,7 +52,8 @@ export default function Libreta() {
     return { persona, sesiones, asistencias, multas, prestamos, pagos, recomendados, recomendo, grupo }
   }, [libreta])
 
-  if (!d) return null
+  useCargando(!d)
+  if (!d) return <EsqueletoPagina />
   if (!d.persona)
     return (
       <Aviso tipo="alerta">
@@ -82,7 +84,7 @@ export default function Libreta() {
   )
   const cierre = calcularCierre(d.grupo, ajustes)
   const miCierre = cierre.filas.find((f) => f.persona.libreta === libreta)!
-  const datosGrupo: Datos = { ...d.grupo, sesiones: d.sesiones }
+  const datosGrupo: Datos = { ...d.grupo, sesiones: d.sesiones, salidas: [] }
   const movimientos = movimientosPersona(datosGrupo, libreta)
 
   const exportar = async (cual: 'pdf' | 'excel') => {
@@ -288,6 +290,7 @@ export default function Libreta() {
         ]}
       />
 
+      <Aparecer key={pestana}>
       {pestana === 'ahorro' && (
         <Tarjeta titulo="Ahorro">
           <div className="overflow-x-auto -mx-4 sm:mx-0">
@@ -463,6 +466,8 @@ export default function Libreta() {
           </p>
         </Tarjeta>
       )}
+
+      </Aparecer>
 
       <div className="solo-imprimir mt-16">
         <div className="flex justify-around text-center text-sm">

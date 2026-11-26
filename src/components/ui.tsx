@@ -1,5 +1,5 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Info, X, XCircle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle, type LucideIcon } from 'lucide-react'
 
 /*
  * Componentes visuales de la app. Estilo minimalista:
@@ -20,19 +20,24 @@ export function Boton({
   variante = 'primario',
   grande,
   icono: Icono,
+  cargando,
   className = '',
   children,
+  disabled,
   ...p
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; grande?: boolean; icono?: LucideIcon }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; grande?: boolean; icono?: LucideIcon; cargando?: boolean }) {
+  const tam = grande ? 'size-5' : 'size-4'
   return (
     <button
       type="button"
       {...p}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer select-none ${
-        grande ? 'h-12 px-6 text-base' : 'h-10 px-4 text-sm'
-      } ${VARIANTES[variante]} ${className}`}
+      disabled={disabled || cargando}
+      aria-busy={cargando || undefined}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-[color,background-color,border-color,transform,opacity] duration-150 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none cursor-pointer select-none ${
+        cargando ? '!opacity-70' : ''
+      } ${grande ? 'h-12 px-6 text-base' : 'h-10 px-4 text-sm'} ${VARIANTES[variante]} ${className}`}
     >
-      {Icono && <Icono className={grande ? 'size-5' : 'size-4'} strokeWidth={2} />}
+      {cargando ? <Loader2 className={`${tam} animate-spin`} /> : Icono && <Icono className={tam} strokeWidth={2} />}
       {children}
     </button>
   )
@@ -59,15 +64,19 @@ export function Tarjeta({
   titulo,
   icono: Icono,
   accion,
+  cargando,
 }: {
   children: ReactNode
   className?: string
   titulo?: ReactNode
   icono?: LucideIcon
   accion?: ReactNode
+  /** Muestra una barrita de carga en el borde de arriba del recuadro */
+  cargando?: boolean
 }) {
   return (
-    <section className={`tarjeta bg-white rounded-xl border border-gray-200/80 p-4 sm:p-5 ${className}`}>
+    <section className={`tarjeta relative overflow-hidden bg-white rounded-xl border border-gray-200/80 p-4 sm:p-5 ${className}`} aria-busy={cargando || undefined}>
+      {cargando && <BarraCarga className="absolute inset-x-0 top-0" />}
       {(titulo || accion) && (
         <div className="flex items-center justify-between gap-3 mb-4">
           {titulo && (
@@ -189,7 +198,7 @@ export function Selector({ className = '', ...p }: React.SelectHTMLAttributes<HT
 export function Casilla({ marcado, onCambio, children, detalle }: { marcado: boolean; onCambio: (v: boolean) => void; children: ReactNode; detalle?: ReactNode }) {
   return (
     <label
-      className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 cursor-pointer select-none transition-colors ${
+      className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 cursor-pointer select-none transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.99] ${
         marcado ? 'border-emerald-600/60 bg-emerald-50/60' : 'border-gray-200 bg-white hover:bg-gray-50'
       }`}
     >
@@ -235,9 +244,9 @@ export function Modal({ abierto, onCerrar, titulo, children, ancho = 'max-w-lg' 
   }, [abierto, onCerrar])
   if (!abierto) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-gray-900/30 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={onCerrar}>
+    <div className="animate-fondo fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-gray-900/30 backdrop-blur-[2px] p-0 sm:p-4" onMouseDown={onCerrar}>
       <div
-        className={`w-full ${ancho} max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl bg-white p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl`}
+        className={`animate-hoja w-full ${ancho} max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl bg-white p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl`}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -269,11 +278,60 @@ export function Vacio({ children }: { children: ReactNode }) {
 export function Toast({ mensaje }: { mensaje: string | null }) {
   if (!mensaje) return null
   return (
-    <div className="no-imprimir fixed sobre-nav mb-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-gray-900 text-white pl-3 pr-4 py-2.5 shadow-lg text-sm font-medium max-w-[92vw]">
+    <div role="status" className="animate-toast no-imprimir fixed sobre-nav mb-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-gray-900 text-white pl-3 pr-4 py-2.5 shadow-lg text-sm font-medium max-w-[92vw]">
       <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
       <span className="truncate">{mensaje}</span>
     </div>
   )
+}
+
+/** Barra delgada que se mueve: indica que algo está cargando, sin tapar nada. */
+export function BarraCarga({ className = '' }: { className?: string }) {
+  return (
+    <div className={`h-0.5 overflow-hidden bg-emerald-600/10 ${className}`} role="progressbar" aria-label="Cargando">
+      <div className="animate-barra h-full w-2/5 rounded-full bg-emerald-600" />
+    </div>
+  )
+}
+
+/** Bloque gris que late suavemente mientras llegan los datos. */
+export function Esqueleto({ className = '' }: { className?: string }) {
+  return <div className={`animate-brillo rounded-md bg-gray-200/70 ${className}`} />
+}
+
+/** Pantalla de espera con la forma de una página (título, cifras y lista). */
+export function EsqueletoPagina() {
+  return (
+    <div className="space-y-5" aria-busy="true" aria-label="Cargando">
+      <div className="space-y-2">
+        <Esqueleto className="h-7 w-48" />
+        <Esqueleto className="h-4 w-72 max-w-full" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px overflow-hidden rounded-xl border border-gray-200/80 bg-gray-100">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="bg-white px-5 py-4 space-y-2">
+            <Esqueleto className="h-3 w-20" />
+            <Esqueleto className="h-6 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="relative overflow-hidden rounded-xl border border-gray-200/80 bg-white p-5 space-y-4">
+        <BarraCarga className="absolute inset-x-0 top-0" />
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="flex items-center gap-3">
+            <Esqueleto className="size-8 shrink-0" />
+            <Esqueleto className="h-4 flex-1" />
+            <Esqueleto className="h-4 w-20" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Hace que el contenido aparezca suavemente (al cambiar de pestaña, por ejemplo). */
+export function Aparecer({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`animate-entrada ${className}`}>{children}</div>
 }
 
 /** Botones de opción pegados (para filtros y pestañas), en lugar de listas desplegables. */
@@ -299,7 +357,7 @@ export function Segmentado<T extends string>({
             role="tab"
             aria-selected={activo}
             onClick={() => onCambio(o.v)}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-[color,background-color,box-shadow] duration-200 active:scale-[0.97] cursor-pointer ${
               activo ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
             }`}
           >

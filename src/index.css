@@ -3,6 +3,82 @@
 
 @theme {
   --font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Animaciones cortas y suaves: dan fluidez sin hacer esperar */
+  /* "backwards": la animación se suelta al terminar (si quedara activa, las ventanas no cubrirían toda la pantalla) */
+  --animate-entrada: entrada 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  --animate-fondo: fondo 0.15s ease-out backwards;
+  --animate-hoja: hoja 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-toast: toast 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-barra: barra 1.1s ease-in-out infinite;
+  --animate-brillo: brillo 1.4s ease-in-out infinite;
+
+  @keyframes entrada {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fondo {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes hoja {
+    from {
+      opacity: 0;
+      transform: translateY(24px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes toast {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes barra {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(250%);
+    }
+  }
+  @keyframes brillo {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
+
+/* Quien prefiera menos movimiento (ajuste del celular) no ve animaciones */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @layer base {
