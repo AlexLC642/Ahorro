@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAdmin } from '../lib/contexto'
 import { validarMonto } from '../lib/validar'
 import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta } from '../db'
-import { fechaCorta, fechaMedia, horaActual, hoyISO, q, redondear, sumar, sumarDias } from '../lib/formato'
+import { fechaCorta, fechaMedia, horaActual, hoyISO, q, redondear, sumar } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, BotonIcono, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
 import { ArrowUpRight, Check, CircleAlert, Clock, HandCoins, History, Phone, PiggyBank, X } from 'lucide-react'
@@ -87,7 +87,8 @@ function Formulario({
     for (const p of activos) {
       const est = estadoPrestamo(p, pagos, sesion.fecha)
       const yaPagoHoy = pagos.some((x) => x.prestamoId === p.id && x.sesionId === sid && x.interes > 0)
-      const toca = !yaPagoHoy && est.proximoInteres <= sumarDias(sesion.fecha, 6)
+      // Le toca pagar si su reunión de pago es esta (o ya pasó)
+      const toca = !yaPagoHoy && est.proximaReunion <= sesion.fecha
       r[p.id!] = { interes: toca ? est.interesSugerido : '', abono: '' }
     }
     return r
@@ -294,6 +295,95 @@ function Formulario({
       {existente && <Aviso tipo="info">Ya se registró hoy{existente.hora ? ` a las ${existente.hora}` : ''}. Puede corregir los datos y guardar de nuevo.</Aviso>}
       {fueraDeHorario && <Aviso tipo="alerta">Ya pasó la hora de cierre ({ajustes.horaCierre}). Según el reglamento no se aceptan ahorros fuera de horario.</Aviso>}
 
+      {/* Primero lo que debe, luego el ahorro, al final las multas de hoy */}
+      {/* Multas pendientes */}
+      {(pendientes.length > 0 || pagadasAqui.length > 0) && (
+        <Tarjeta titulo="Pendientes de otras semanas" icono={History}>
+          <div className="space-y-2">
+            {pendientes.map((m) => (
+              <Casilla
+                key={m.id}
+                marcado={cobrarPend.has(m.id!)}
+                onCambio={(v) => {
+                  const s = new Set(cobrarPend)
+                  if (v) s.add(m.id!)
+                  else s.delete(m.id!)
+                  setCobrarPend(s)
+                }}
+                detalle={q(m.monto)}
+              >
+                {m.descripcion}
+              </Casilla>
+            ))}
+            {pagadasAqui.map((m) => (
+              <div key={m.id} className="flex items-center gap-2 px-1 text-sm text-gray-500">
+                <Check className="size-4 text-emerald-600" />
+                <span className="flex-1">{m.descripcion} · pagada hoy</span>
+                <span className="tabular-nums">{q(m.monto)}</span>
+              </div>
+            ))}
+          </div>
+        </Tarjeta>
+      )}
+
+      {/* Préstamos */}
+      {activos.map((p) => {
+        const est = estadoPrestamo(p, pagos, sesion.fecha)
+        const v = pagoP[p.id!] ?? { interes: '', abono: '' }
+        const set = (k: 'interes' | 'abono', val: number | '') => setPagoP({ ...pagoP, [p.id!]: { ...v, [k]: val } })
+        const hoyPagos = pagos.filter((x) => x.prestamoId === p.id && x.sesionId === sid)
+        return (
+          <Tarjeta
+            key={p.id}
+            icono={HandCoins}
+            titulo={`${nombreCaja(p.caja)} · ${ordinal(numeroDe(p))} préstamo`}
+            accion={est.atrasado ? <Insignia color="rojo">Interés atrasado</Insignia> : est.plazoVencido ? <Insignia color="amarillo">Plazo vencido</Insignia> : null}
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+              <Dato etiqueta="Prestado" valor={q(p.monto)} />
+              <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-amber-700" />
+              <Dato etiqueta={`Interés ${p.tasaMensual}% al mes`} valor={q(est.interesMes)} />
+              <Dato
+                etiqueta={est.atrasado ? 'Debía pagar el' : 'Próximo pago'}
+                valor={fechaCorta(est.proximaReunion)}
+                color={est.atrasado ? 'text-red-600' : est.proximaReunion <= sesion.fecha ? 'text-emerald-700' : undefined}
+              />
+            </div>
+            {est.atrasado && (
+              <div className="mb-4">
+                <Aviso tipo="error">No pagó el interés a tiempo: según el reglamento se cobra doble ({q(est.interesSugerido)}).</Aviso>
+              </div>
+            )}
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <span className="block text-sm font-medium text-gray-700 mb-1.5">Interés que paga hoy</span>
+                <EntradaQ valor={v.interes} onCambio={(x) => set('interes', x)} placeholder="0.00" />
+                <div className="flex gap-3 mt-1.5">
+                  <button type="button" onClick={() => set('interes', est.interesMes)} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
+                    Normal {q(est.interesMes)}
+                  </button>
+                  {est.atrasado && (
+                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className="text-xs font-medium text-red-600 hover:underline cursor-pointer">
+                      Doble {q(est.interesSugerido)}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <span className="block text-sm font-medium text-gray-700 mb-1.5">Abono al préstamo</span>
+                <EntradaQ valor={v.abono} onCambio={(x) => set('abono', x)} placeholder="0.00" />
+                <button type="button" onClick={() => set('abono', est.saldo)} className="text-xs font-medium text-emerald-700 hover:underline mt-1.5 cursor-pointer">
+                  Pagar todo {q(est.saldo)}
+                </button>
+              </div>
+            </div>
+            {hoyPagos.length > 0 && (
+              <p className="text-sm text-gray-500 mt-4">Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}</p>
+            )}
+          </Tarjeta>
+        )
+      })}
+
       {/* Ahorro */}
       <Tarjeta titulo="Ahorro de hoy" icono={PiggyBank}>
         <div className="flex flex-wrap gap-2 mb-4">
@@ -348,90 +438,6 @@ function Formulario({
           </label>
         )}
       </Tarjeta>
-
-      {/* Multas pendientes */}
-      {(pendientes.length > 0 || pagadasAqui.length > 0) && (
-        <Tarjeta titulo="Pendientes de otras semanas" icono={History}>
-          <div className="space-y-2">
-            {pendientes.map((m) => (
-              <Casilla
-                key={m.id}
-                marcado={cobrarPend.has(m.id!)}
-                onCambio={(v) => {
-                  const s = new Set(cobrarPend)
-                  if (v) s.add(m.id!)
-                  else s.delete(m.id!)
-                  setCobrarPend(s)
-                }}
-                detalle={q(m.monto)}
-              >
-                {m.descripcion}
-              </Casilla>
-            ))}
-            {pagadasAqui.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 px-1 text-sm text-gray-500">
-                <Check className="size-4 text-emerald-600" />
-                <span className="flex-1">{m.descripcion} · pagada hoy</span>
-                <span className="tabular-nums">{q(m.monto)}</span>
-              </div>
-            ))}
-          </div>
-        </Tarjeta>
-      )}
-
-      {/* Préstamos */}
-      {activos.map((p) => {
-        const est = estadoPrestamo(p, pagos, sesion.fecha)
-        const v = pagoP[p.id!] ?? { interes: '', abono: '' }
-        const set = (k: 'interes' | 'abono', val: number | '') => setPagoP({ ...pagoP, [p.id!]: { ...v, [k]: val } })
-        const hoyPagos = pagos.filter((x) => x.prestamoId === p.id && x.sesionId === sid)
-        return (
-          <Tarjeta
-            key={p.id}
-            icono={HandCoins}
-            titulo={`${nombreCaja(p.caja)} · ${ordinal(numeroDe(p))} préstamo`}
-            accion={est.atrasado ? <Insignia color="rojo">Interés atrasado</Insignia> : est.plazoVencido ? <Insignia color="amarillo">Plazo vencido</Insignia> : null}
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-              <Dato etiqueta="Prestado" valor={q(p.monto)} />
-              <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-amber-700" />
-              <Dato etiqueta={`Interés ${p.tasaMensual}% al mes`} valor={q(est.interesMes)} />
-              <Dato etiqueta="Próximo interés" valor={fechaCorta(est.proximoInteres)} color={est.atrasado ? 'text-red-600' : undefined} />
-            </div>
-            {est.atrasado && (
-              <div className="mb-4">
-                <Aviso tipo="error">No pagó el interés a tiempo: según el reglamento se cobra doble ({q(est.interesSugerido)}).</Aviso>
-              </div>
-            )}
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1.5">Interés que paga hoy</span>
-                <EntradaQ valor={v.interes} onCambio={(x) => set('interes', x)} placeholder="0.00" />
-                <div className="flex gap-3 mt-1.5">
-                  <button type="button" onClick={() => set('interes', est.interesMes)} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
-                    Normal {q(est.interesMes)}
-                  </button>
-                  {est.atrasado && (
-                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className="text-xs font-medium text-red-600 hover:underline cursor-pointer">
-                      Doble {q(est.interesSugerido)}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1.5">Abono al préstamo</span>
-                <EntradaQ valor={v.abono} onCambio={(x) => set('abono', x)} placeholder="0.00" />
-                <button type="button" onClick={() => set('abono', est.saldo)} className="text-xs font-medium text-emerald-700 hover:underline mt-1.5 cursor-pointer">
-                  Pagar todo {q(est.saldo)}
-                </button>
-              </div>
-            </div>
-            {hoyPagos.length > 0 && (
-              <p className="text-sm text-gray-500 mt-4">Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}</p>
-            )}
-          </Tarjeta>
-        )
-      })}
 
       {error && <Aviso tipo="error">{error}</Aviso>}
 

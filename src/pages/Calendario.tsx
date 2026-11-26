@@ -10,7 +10,8 @@ import { fechaCorta, fechaLarga, hoyISO, NOMBRE_DIA, deISO } from '../lib/format
 import { esFechaMovida, ordenarSesiones } from '../lib/sesiones'
 import { Aviso, Boton, Campo, Encabezado, Entrada, Insignia, Modal, Tarjeta, Toast } from '../components/ui'
 
-export default function Calendario() {
+/** incrustado = se muestra dentro de Ajustes (sin título grande) */
+export default function Calendario({ incrustado }: { incrustado?: boolean } = {}) {
   const [toast, mostrar] = useToast()
   const ajustes = useAjustes()
   const [editando, setEditando] = useState<Sesion | null>(null)
@@ -72,9 +73,18 @@ export default function Calendario() {
 
   return (
     <div className="space-y-4">
-      <Encabezado titulo="Calendario" descripcion={<>Reuniones los viernes. Si cae en feriado, toque <b className="font-medium text-gray-700">Cambiar día</b>.</>}>
-        <Exportar pdf={pdf} excel={excel} />
-      </Encabezado>
+      {incrustado ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="flex-1 min-w-60 text-sm text-gray-500">
+            Reuniones los viernes. Si cae en feriado, toque <b className="font-medium text-gray-700">Cambiar día</b>.
+          </p>
+          <Exportar pdf={pdf} excel={excel} />
+        </div>
+      ) : (
+        <Encabezado titulo="Calendario" descripcion={<>Reuniones los viernes. Si cae en feriado, toque <b className="font-medium text-gray-700">Cambiar día</b>.</>}>
+          <Exportar pdf={pdf} excel={excel} />
+        </Encabezado>
+      )}
 
       <Tarjeta>
         <div className="overflow-x-auto -mx-4 sm:mx-0">

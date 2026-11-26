@@ -14,7 +14,7 @@ import { movimientosPersona, type Datos, type Movimiento } from '../lib/reportes
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { numeroPrestamo } from '../components/Prestamo'
 import { ArrowLeft, Check, Clock, FileSpreadsheet, FileText, Phone, Plus, X } from 'lucide-react'
-import { Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Selector, Tarjeta, Toast } from '../components/ui'
+import { Aviso, Boton, Campo, Dato, Entrada, EntradaQ, Insignia, Modal, Segmentado, Selector, Tarjeta, Toast } from '../components/ui'
 import FormPersona from '../components/FormPersona'
 import { FormPrestamo, TarjetaPrestamo } from '../components/Prestamo'
 
@@ -26,6 +26,7 @@ export default function Libreta() {
   const navegar = useNavigate()
   const [toast, mostrar] = useToast()
   const [modal, setModal] = useState<'editar' | 'prestamo' | 'multa' | null>(null)
+  const [pestana, setPestana] = useState<'ahorro' | 'prestamos' | 'multas' | 'movimientos' | 'cierre'>('ahorro')
 
   const d = useLiveQuery(async () => {
     const [persona, sesiones, asistencias, multas, prestamos, pagos, recomendados] = await Promise.all([
@@ -274,8 +275,20 @@ export default function Libreta() {
         )}
       </Tarjeta>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* AHORRO */}
+      <Segmentado
+        className="no-imprimir"
+        valor={pestana}
+        onCambio={setPestana}
+        opciones={[
+          { v: 'ahorro', t: 'Ahorro', n: asistencias.length },
+          { v: 'prestamos', t: 'Préstamos', n: prestamos.filter((p) => p.estado === 'activo').length },
+          { v: 'multas', t: 'Multas', n: multasPend.length, alerta: true },
+          { v: 'movimientos', t: 'Movimientos' },
+          { v: 'cierre', t: 'Cierre' },
+        ]}
+      />
+
+      {pestana === 'ahorro' && (
         <Tarjeta titulo="Ahorro">
           <div className="overflow-x-auto -mx-4 sm:mx-0">
             <table className="tabla">
@@ -318,141 +331,138 @@ export default function Libreta() {
             </table>
           </div>
         </Tarjeta>
-
-        <div className="space-y-4">
-          {/* PRÉSTAMOS */}
-          <Tarjeta
-            titulo="Préstamos"
-            accion={
-              persona.activo && (
-                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => (esAdmin ? setModal('prestamo') : setPidePin(true))}>
-                  Nuevo préstamo
-                </Boton>
-              )
-            }
-          >
-            {ordenPrest.length === 0 ? (
-              <p className="text-sm text-gray-500">No ha hecho préstamos.</p>
-            ) : (
-              <div className="space-y-3">
-                {ordenPrest.map((p) => (
-                  <TarjetaPrestamo key={p.id} prestamo={p} todos={prestamos} pagos={pagos} />
-                ))}
-              </div>
-            )}
-          </Tarjeta>
-
-          {/* MULTAS */}
-          <Tarjeta
-            titulo="Multas"
-            accion={
-              esAdmin && (
-                <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => setModal('multa')}>
-                  Multa
-                </Boton>
-              )
-            }
-          >
-            {multas.length === 0 ? (
-              <p className="text-sm text-gray-400">Sin multas.</p>
-            ) : (
-              <table className="tabla">
-                <tbody>
-                  {[...multas]
-                    .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
-                    .map((m) => (
-                      <tr key={m.id}>
-                        <td>{m.descripcion}</td>
-                        <td className="num">{q(m.monto)}</td>
-                        <td>{m.pagada ? <Insignia color="verde">Pagada {fechaCorta(m.fechaPago)}</Insignia> : <Insignia color="rojo">Pendiente</Insignia>}</td>
-                        {esAdmin && (
-                          <td className="no-imprimir text-right whitespace-nowrap space-x-2">
-                            {!m.pagada && (
-                              <button
-                                className="text-xs text-emerald-700 hover:underline cursor-pointer"
-                                onClick={async () => {
-                                  if (!confirm(`¿Cobrar hoy la multa “${m.descripcion}” de ${q(m.monto)}?`)) return
-                                  const s = await db.sesiones.where({ fecha: hoy }).first()
-                                  await db.multas.update(m.id!, { pagada: true, fechaPago: hoy, sesionPagoId: s?.id })
-                                  await anotar('multa', `${persona.nombre} pagó la multa “${m.descripcion}”`, { libreta: persona.libreta, monto: m.monto })
-                                }}
-                              >
-                                cobrar
-                              </button>
-                            )}
-                            <button
-                              className="text-xs text-red-600 hover:underline cursor-pointer"
-                              onClick={async () => {
-                                if (!confirm(`¿Quitar la multa “${m.descripcion}” de ${q(m.monto)}?${m.pagada ? ' Ya estaba pagada: el dinero saldrá de los reportes.' : ''}`)) return
-                                await db.multas.delete(m.id!)
-                                await anotar('borrado', `Quitó a ${persona.nombre} la multa “${m.descripcion}” (${m.pagada ? 'pagada' : 'pendiente'})`, {
-                                  libreta: persona.libreta,
-                                  monto: m.monto,
-                                })
-                              }}
-                            >
-                              quitar
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            )}
-          </Tarjeta>
-
-          {/* CIERRE */}
-          <Tarjeta titulo={`Cierre de cuenta · ${fechaCorta(ajustes.fechaCierre)}`}>
+      )}
+      {pestana === 'prestamos' && (
+        <Tarjeta
+          titulo="Préstamos"
+          accion={
+            persona.activo && (
+              <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => (esAdmin ? setModal('prestamo') : setPidePin(true))}>
+                Nuevo préstamo
+              </Boton>
+            )
+          }
+        >
+          {ordenPrest.length === 0 ? (
+            <p className="text-sm text-gray-500">No ha hecho préstamos.</p>
+          ) : (
+            <div className="space-y-3">
+              {ordenPrest.map((p) => (
+                <TarjetaPrestamo key={p.id} prestamo={p} todos={prestamos} pagos={pagos} />
+              ))}
+            </div>
+          )}
+        </Tarjeta>
+      )}
+      {pestana === 'multas' && (
+        <Tarjeta
+          titulo="Multas"
+          accion={
+            esAdmin && (
+              <Boton variante="suave" icono={Plus} className="no-imprimir" onClick={() => setModal('multa')}>
+                Multa
+              </Boton>
+            )
+          }
+        >
+          {multas.length === 0 ? (
+            <p className="text-sm text-gray-400">Sin multas.</p>
+          ) : (
             <table className="tabla">
               <tbody>
-                <tr>
-                  <td>Total ahorrado</td>
-                  <td className="num font-bold">{q(miCierre.ahorro)}</td>
-                </tr>
-                <tr>
-                  <td>
-                    + Intereses generados (caja chica, reparto)
-                    {!miCierre.elegible && persona.activo && <span className="block text-xs text-amber-700">No le toca: no hizo préstamo en caja chica</span>}
-                  </td>
-                  <td className="num">{q(miCierre.parteReparto)}</td>
-                </tr>
-                <tr>
-                  <td>+ Sus intereses de caja grande</td>
-                  <td className="num">{q(miCierre.interesesGrande)}</td>
-                </tr>
-                {miCierre.debePrestamos > 0 && (
-                  <tr className="text-red-700">
-                    <td>− Lo que debe de préstamos</td>
-                    <td className="num">{q(miCierre.debePrestamos)}</td>
-                  </tr>
-                )}
-                {miCierre.multasPendientes > 0 && (
-                  <tr className="text-red-700">
-                    <td>− Multas pendientes</td>
-                    <td className="num">{q(miCierre.multasPendientes)}</td>
-                  </tr>
-                )}
-                <tr className="bg-emerald-50 font-bold text-emerald-900">
-                  <td>Total a entregar</td>
-                  <td className="num text-lg">{q(miCierre.totalEntregar)}</td>
-                </tr>
-                <tr className="text-gray-500">
-                  <td>Total de multas canceladas</td>
-                  <td className="num">{q(multasPagadas)}</td>
-                </tr>
+                {[...multas]
+                  .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
+                  .map((m) => (
+                    <tr key={m.id}>
+                      <td>{m.descripcion}</td>
+                      <td className="num">{q(m.monto)}</td>
+                      <td>{m.pagada ? <Insignia color="verde">Pagada {fechaCorta(m.fechaPago)}</Insignia> : <Insignia color="rojo">Pendiente</Insignia>}</td>
+                      {esAdmin && (
+                        <td className="no-imprimir text-right whitespace-nowrap space-x-2">
+                          {!m.pagada && (
+                            <button
+                              className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                              onClick={async () => {
+                                if (!confirm(`¿Cobrar hoy la multa “${m.descripcion}” de ${q(m.monto)}?`)) return
+                                const s = await db.sesiones.where({ fecha: hoy }).first()
+                                await db.multas.update(m.id!, { pagada: true, fechaPago: hoy, sesionPagoId: s?.id })
+                                await anotar('multa', `${persona.nombre} pagó la multa “${m.descripcion}”`, { libreta: persona.libreta, monto: m.monto })
+                              }}
+                            >
+                              cobrar
+                            </button>
+                          )}
+                          <button
+                            className="text-xs text-red-600 hover:underline cursor-pointer"
+                            onClick={async () => {
+                              if (!confirm(`¿Quitar la multa “${m.descripcion}” de ${q(m.monto)}?${m.pagada ? ' Ya estaba pagada: el dinero saldrá de los reportes.' : ''}`)) return
+                              await db.multas.delete(m.id!)
+                              await anotar('borrado', `Quitó a ${persona.nombre} la multa “${m.descripcion}” (${m.pagada ? 'pagada' : 'pendiente'})`, {
+                                libreta: persona.libreta,
+                                monto: m.monto,
+                              })
+                            }}
+                          >
+                            quitar
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
               </tbody>
             </table>
-            <p className="text-xs text-gray-500 mt-2">
-              {persona.activo
-                ? `Cálculo a la fecha: el reparto de caja chica (${q(cierre.fondo.total)} entre ${cierre.elegibles}) sigue creciendo hasta el cierre.`
-                : 'Se retiró: según el reglamento solo se le devuelve lo ahorrado.'}
-            </p>
-          </Tarjeta>
-        </div>
-      </div>
-
-      <MovimientosPersona movimientos={movimientos} />
+          )}
+        </Tarjeta>
+      )}
+      {pestana === 'movimientos' && <MovimientosPersona movimientos={movimientos} />}
+      {pestana === 'cierre' && (
+        <Tarjeta titulo={`Cierre de cuenta · ${fechaCorta(ajustes.fechaCierre)}`}>
+          <table className="tabla">
+            <tbody>
+              <tr>
+                <td>Total ahorrado</td>
+                <td className="num font-bold">{q(miCierre.ahorro)}</td>
+              </tr>
+              <tr>
+                <td>
+                  + Intereses generados (caja chica, reparto)
+                  {!miCierre.elegible && persona.activo && <span className="block text-xs text-amber-700">No le toca: no hizo préstamo en caja chica</span>}
+                </td>
+                <td className="num">{q(miCierre.parteReparto)}</td>
+              </tr>
+              <tr>
+                <td>+ Sus intereses de caja grande</td>
+                <td className="num">{q(miCierre.interesesGrande)}</td>
+              </tr>
+              {miCierre.debePrestamos > 0 && (
+                <tr className="text-red-700">
+                  <td>− Lo que debe de préstamos</td>
+                  <td className="num">{q(miCierre.debePrestamos)}</td>
+                </tr>
+              )}
+              {miCierre.multasPendientes > 0 && (
+                <tr className="text-red-700">
+                  <td>− Multas pendientes</td>
+                  <td className="num">{q(miCierre.multasPendientes)}</td>
+                </tr>
+              )}
+              <tr className="bg-emerald-50 font-bold text-emerald-900">
+                <td>Total a entregar</td>
+                <td className="num text-lg">{q(miCierre.totalEntregar)}</td>
+              </tr>
+              <tr className="text-gray-500">
+                <td>Total de multas canceladas</td>
+                <td className="num">{q(multasPagadas)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="text-xs text-gray-500 mt-2">
+            {persona.activo
+              ? `Cálculo a la fecha: el reparto de caja chica (${q(cierre.fondo.total)} entre ${cierre.elegibles}) sigue creciendo hasta el cierre.`
+              : 'Se retiró: según el reglamento solo se le devuelve lo ahorrado.'}
+          </p>
+        </Tarjeta>
+      )}
 
       <div className="solo-imprimir mt-16">
         <div className="flex justify-around text-center text-sm">

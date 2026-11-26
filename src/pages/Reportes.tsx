@@ -11,6 +11,7 @@ import { descargarPDF } from '../lib/pdf'
 import { cargarDatos, listadoSemana, periodoActual, periodosDelCiclo, resumenPeriodo, type Datos } from '../lib/reportes'
 import { Boton, Dato, Encabezado, Entrada, Selector, Tarjeta, Vacio } from '../components/ui'
 import Exportar from '../components/Exportar'
+import { ThOrden, useOrden } from '../components/Orden'
 
 type Vista = 'semana' | 'mes' | 'cierre' | 'historial'
 const VISTAS: [Vista, string][] = [
@@ -62,9 +63,13 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const [sesionId, setSesionId] = useState<number | undefined>(() => sesionSugerida(d.sesiones)?.id)
   const [soloAsistentes, setSoloAsistentes] = useState(false)
   const sesion = activas.find((s) => s.id === sesionId) ?? activas[0]
+  const orden = useOrden(
+    sesion ? listadoSemana(d, sesion).filter((f) => !soloAsistentes || f.vino || f.intereses || f.abono || f.multa) : [],
+    { libreta: (f) => f.persona.libreta, nombre: (f) => f.persona.nombre, ahorro: (f) => f.ahorro, prestamos: (f) => f.prestamos, intereses: (f) => f.intereses, abono: (f) => f.abono, caja: (f) => f.cajaChica, rifa: (f) => f.rifa, multa: (f) => f.multa },
+    'libreta',
+  )
   if (!sesion) return <Vacio>No hay reuniones en el calendario.</Vacio>
-
-  const filas = listadoSemana(d, sesion).filter((f) => !soloAsistentes || f.vino || f.intereses || f.abono || f.multa)
+  const filas = orden.filas
   const tot = (k: 'ahorro' | 'prestamos' | 'intereses' | 'abono' | 'cajaChica' | 'rifa' | 'multa') => sumar(filas, (f) => f[k])
   const recibido = redondear(tot('ahorro') + tot('intereses') + tot('abono') + tot('cajaChica') + tot('rifa') + tot('multa'))
   const llegaron = filas.filter((f) => f.vino).length
@@ -164,15 +169,15 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           <table className="tabla">
             <thead>
               <tr>
-                <th className="text-center">No</th>
-                <th>Nombres</th>
-                <th className="num">Ahorro</th>
-                <th className="num">Préstamos</th>
-                <th className="num">Intereses</th>
-                <th className="num">Abono préstamo</th>
-                <th className="num">Caja chica</th>
-                <th className="num">Rifa</th>
-                <th className="num">Multa</th>
+                <ThOrden orden={orden} campo="libreta">No</ThOrden>
+                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
+                <ThOrden orden={orden} campo="ahorro" num>Ahorro</ThOrden>
+                <ThOrden orden={orden} campo="prestamos" num>Préstamos</ThOrden>
+                <ThOrden orden={orden} campo="intereses" num>Intereses</ThOrden>
+                <ThOrden orden={orden} campo="abono" num>Abono préstamo</ThOrden>
+                <ThOrden orden={orden} campo="caja" num>Caja chica</ThOrden>
+                <ThOrden orden={orden} campo="rifa" num>Rifa</ThOrden>
+                <ThOrden orden={orden} campo="multa" num>Multa</ThOrden>
               </tr>
             </thead>
             <tbody>
@@ -224,7 +229,25 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const periodo = periodos.find((p) => p.clave === clave) ?? periodos[0]
   const r = useMemo(() => resumenPeriodo(d, periodo), [d, periodo])
   const t = normalizar(buscar)
-  const filas = r.filas.filter((f) => !t || String(f.persona.libreta) === t || normalizar(f.persona.nombre).includes(t))
+  const orden = useOrden(
+    r.filas.filter((f) => !t || String(f.persona.libreta) === t || normalizar(f.persona.nombre).includes(t)),
+    {
+      libreta: (f) => f.persona.libreta,
+      nombre: (f) => f.persona.nombre,
+      asistencias: (f) => f.asistencias,
+      ahorro: (f) => f.ahorro,
+      acumulado: (f) => f.ahorroAcumulado,
+      caja: (f) => f.cajaChica,
+      multas: (f) => f.multasPagadas,
+      pendientes: (f) => f.multasPendientes,
+      intereses: (f) => f.intereses,
+      abonos: (f) => f.abonos,
+      prestado: (f) => f.prestado,
+      debe: (f) => f.debe,
+    },
+    'libreta',
+  )
+  const filas = orden.filas
   const sumaF = (k: 'ahorro' | 'ahorroAcumulado' | 'cajaChica' | 'rifa' | 'multasPagadas' | 'multasPendientes' | 'intereses' | 'abonos' | 'prestado' | 'debe') =>
     sumar(r.filas, (f) => f[k])
   const esCiclo = periodo.clave === 'ciclo'
@@ -267,7 +290,7 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               { t: 'Prestado', tipo: 'q' },
               { t: 'Debe', tipo: 'q' },
             ],
-            filas: r.filas.map((f) => [
+            filas: filas.map((f) => [
               f.persona.libreta,
               f.persona.nombre + (f.persona.activo ? '' : ' (retirado)'),
               f.asistencias,
@@ -455,18 +478,18 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           <table className="tabla">
             <thead>
               <tr>
-                <th className="text-center">No</th>
-                <th>Nombres</th>
-                <th className="num">Asist.</th>
-                <th className="num">Ahorro</th>
-                <th className="num">Acumulado</th>
-                <th className="num">Caja chica</th>
-                <th className="num">Multas</th>
-                <th className="num">Mult. pend.</th>
-                <th className="num">Intereses</th>
-                <th className="num">Abonos</th>
-                <th className="num">Prestado</th>
-                <th className="num">Debe</th>
+                <ThOrden orden={orden} campo="libreta">No</ThOrden>
+                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
+                <ThOrden orden={orden} campo="asistencias" num>Asist.</ThOrden>
+                <ThOrden orden={orden} campo="ahorro" num>Ahorro</ThOrden>
+                <ThOrden orden={orden} campo="acumulado" num>Acumulado</ThOrden>
+                <ThOrden orden={orden} campo="caja" num>Caja chica</ThOrden>
+                <ThOrden orden={orden} campo="multas" num>Multas</ThOrden>
+                <ThOrden orden={orden} campo="pendientes" num>Mult. pend.</ThOrden>
+                <ThOrden orden={orden} campo="intereses" num>Intereses</ThOrden>
+                <ThOrden orden={orden} campo="abonos" num>Abonos</ThOrden>
+                <ThOrden orden={orden} campo="prestado" num>Prestado</ThOrden>
+                <ThOrden orden={orden} campo="debe" num>Debe</ThOrden>
               </tr>
             </thead>
             <tbody>
@@ -599,7 +622,21 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
 // =====================================================================
 function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const r = calcularCierre(d, ajustes)
-  const filas = r.filas.filter((f) => f.persona.activo || f.ahorro > 0)
+  const orden = useOrden(
+    r.filas.filter((f) => f.persona.activo || f.ahorro > 0),
+    {
+      libreta: (f) => f.persona.libreta,
+      nombre: (f) => f.persona.nombre,
+      ahorro: (f) => f.ahorro,
+      reparto: (f) => f.parteReparto,
+      grande: (f) => f.interesesGrande,
+      debe: (f) => f.debePrestamos,
+      multas: (f) => f.multasPendientes,
+      total: (f) => f.totalEntregar,
+    },
+    'libreta',
+  )
+  const filas = orden.filas
   const cambiar = (k: keyof Ajustes['reparto'], v: boolean) => db.ajustes.put({ ...ajustes, reparto: { ...ajustes.reparto, [k]: v } })
   const s = (k: 'ahorro' | 'parteReparto' | 'interesesGrande' | 'debePrestamos' | 'multasPendientes' | 'totalEntregar') => sumar(filas, (f) => f[k])
   const multasPagadas = (l: number) =>
@@ -786,14 +823,14 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           <table className="tabla">
             <thead>
               <tr>
-                <th className="text-center">No</th>
-                <th>Nombres</th>
-                <th className="num">Ahorrado</th>
-                <th className="num">+ Reparto</th>
-                <th className="num">+ Intereses c. grande</th>
-                <th className="num">− Debe préstamos</th>
-                <th className="num">− Multas pend.</th>
-                <th className="num">Total a entregar</th>
+                <ThOrden orden={orden} campo="libreta">No</ThOrden>
+                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
+                <ThOrden orden={orden} campo="ahorro" num>Ahorrado</ThOrden>
+                <ThOrden orden={orden} campo="reparto" num>+ Reparto</ThOrden>
+                <ThOrden orden={orden} campo="grande" num>+ Intereses c. grande</ThOrden>
+                <ThOrden orden={orden} campo="debe" num>− Debe préstamos</ThOrden>
+                <ThOrden orden={orden} campo="multas" num>− Multas pend.</ThOrden>
+                <ThOrden orden={orden} campo="total" num>Total a entregar</ThOrden>
               </tr>
             </thead>
             <tbody>

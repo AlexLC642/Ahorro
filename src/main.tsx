@@ -9,7 +9,13 @@ import { pedirAlmacenamientoPersistente } from './db'
 import './lib/instalar' // atrapa el aviso de "instalar app" apenas carga
 
 // Instala el "service worker" para que la app abra sin internet
-registerSW({ immediate: true })
+// Busca versión nueva al abrir y luego cada minuto; si hay, se actualiza sola
+registerSW({
+  immediate: true,
+  onRegisteredSW(_url, registro) {
+    if (registro) setInterval(() => registro.update().catch(() => {}), 60_000)
+  },
+})
 pedirAlmacenamientoPersistente()
 
 createRoot(document.getElementById('root')!).render(

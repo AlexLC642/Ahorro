@@ -9,6 +9,7 @@ import { useAjustes } from '../lib/contexto'
 import { descargarPDF } from '../lib/pdf'
 import { exportarExcel } from '../lib/respaldo'
 import Exportar from '../components/Exportar'
+import { ThOrden, useOrden } from '../components/Orden'
 import { FileUp, Search, UserPlus } from 'lucide-react'
 import { estadoPrestamo } from '../lib/prestamos'
 import { leerListadoExcel } from '../lib/respaldo'
@@ -49,6 +50,9 @@ export default function Ahorradores() {
       .map((p) => ({ p, ahorro: ahorro.get(p.libreta) ?? 0, deuda: deuda.get(p.libreta) ?? 0 }))
   }, [datos, buscar, verRetirados])
 
+  // Ordenar tocando los encabezados (y el PDF/Excel salen en ese mismo orden)
+  const orden = useOrden(filas, { libreta: (f) => f.p.libreta, nombre: (f) => f.p.nombre, telefono: (f) => f.p.telefono, ahorro: (f) => f.ahorro, deuda: (f) => f.deuda || null }, 'libreta')
+
   if (!datos) return null
   const totalActivos = datos.personas.filter((p) => p.activo).length
 
@@ -75,7 +79,7 @@ export default function Ahorradores() {
               { t: 'Ahorrado', tipo: 'q' },
               { t: 'Debe', tipo: 'q' },
             ],
-            filas: filas.map(({ p, ahorro, deuda }) => [
+            filas: orden.filas.map(({ p, ahorro, deuda }) => [
               p.libreta,
               p.nombre + (p.activo ? '' : ' (retirado)'),
               p.telefono ?? '',
@@ -95,7 +99,7 @@ export default function Ahorradores() {
     exportarExcel(`ahorradores-${hoyISO()}.xlsx`, [
       {
         nombre: 'Ahorradores',
-        filas: filas.map(({ p, ahorro, deuda }) => ({
+        filas: orden.filas.map(({ p, ahorro, deuda }) => ({
           No: p.libreta,
           Nombres: p.nombre,
           Teléfono: p.telefono ?? '',
@@ -137,37 +141,47 @@ export default function Ahorradores() {
         {filas.length === 0 ? (
           <Vacio>{datos.personas.length === 0 ? 'Todavía no hay ahorradores. Inscríbalos o impórtelos desde Excel.' : 'Nadie coincide con la búsqueda.'}</Vacio>
         ) : (
-          <div className="overflow-x-auto -mx-4 sm:mx-0">
+          <div className="overflow-x-auto -mx-4 sm:-mx-5">
             <table className="tabla">
               <thead>
                 <tr>
-                  <th className="w-16 text-center">Libreta</th>
-                  <th>Nombre</th>
-                  <th className="hidden sm:table-cell">Teléfono</th>
-                  <th className="num">Ahorrado</th>
-                  <th className="num">Debe</th>
+                  <ThOrden orden={orden} campo="libreta" className="w-16 pl-5">
+                    No
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="nombre">
+                    Nombre
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="telefono" className="hidden sm:table-cell">
+                    Teléfono
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="ahorro" num>
+                    Ahorrado
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="deuda" num className="pr-5">
+                    Debe
+                  </ThOrden>
                 </tr>
               </thead>
               <tbody>
-                {filas.map(({ p, ahorro, deuda }) => (
+                {orden.filas.map(({ p, ahorro, deuda }) => (
                   <tr key={p.libreta} onClick={() => navegar(`/libreta/${p.libreta}`)} className="cursor-pointer">
-                    <td className="text-center font-bold">{p.libreta}</td>
-                    <td>
+                    <td className="pl-5 font-medium tabular-nums text-gray-500">{p.libreta}</td>
+                    <td className="font-medium text-gray-900">
                       {p.nombre} {!p.activo && <Insignia color="rojo">Retirado</Insignia>}
                     </td>
-                    <td className="hidden sm:table-cell text-gray-600">{p.telefono}</td>
+                    <td className="hidden sm:table-cell text-gray-500 tabular-nums">{p.telefono}</td>
                     <td className="num">{q(ahorro)}</td>
-                    <td className={`num ${deuda > 0 ? 'text-amber-700 font-semibold' : 'text-gray-400'}`}>{deuda > 0 ? q(deuda) : '—'}</td>
+                    <td className={`num pr-5 ${deuda > 0 ? 'text-amber-700 font-medium' : 'text-gray-300'}`}>{deuda > 0 ? q(deuda) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="font-bold">
-                  <td></td>
-                  <td>Total</td>
+                <tr className="font-semibold">
+                  <td className="pl-5"></td>
+                  <td>Total · {filas.length}</td>
                   <td className="hidden sm:table-cell"></td>
                   <td className="num">{q(sumar(filas, (f) => f.ahorro))}</td>
-                  <td className="num">{q(sumar(filas, (f) => f.deuda))}</td>
+                  <td className="num pr-5">{q(sumar(filas, (f) => f.deuda))}</td>
                 </tr>
               </tfoot>
             </table>

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   BarChart3,
-  CalendarDays,
   CheckCircle2,
   Download,
   Fingerprint,
@@ -19,6 +18,9 @@ import {
 import { useAdmin, useAjustes } from './lib/contexto'
 import { useEnLinea } from './lib/hooks'
 import { generarCalendario } from './lib/sesiones'
+import { fijarReuniones } from './lib/prestamos'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from './db'
 import { llaveGuardada } from './lib/biometria'
 import { useInstalar } from './lib/instalar'
 import { Boton, BotonIcono, EntradaDigitos, Modal } from './components/ui'
@@ -26,18 +28,24 @@ import Asistencia from './pages/Asistencia'
 import Ahorradores from './pages/Ahorradores'
 import Libreta from './pages/Libreta'
 import Prestamos from './pages/Prestamos'
-import Calendario from './pages/Calendario'
 import Reportes from './pages/Reportes'
 import Ajustes from './pages/Ajustes'
 
-const MENU: { a: string; t: string; corto?: string; i: LucideIcon; admin: boolean }[] = [
-  { a: '/', t: 'Hoy', i: CheckCircle2, admin: false },
-  { a: '/ahorradores', t: 'Ahorradores', corto: 'Personas', i: Users, admin: false },
-  { a: '/prestamos', t: 'Préstamos', i: HandCoins, admin: false },
-  { a: '/calendario', t: 'Calendario', i: CalendarDays, admin: true },
-  { a: '/reportes', t: 'Reportes', i: BarChart3, admin: true },
-  { a: '/ajustes', t: 'Ajustes', i: Settings, admin: true },
+/** Menú en 3 grupos: lo del día, lo del grupo y la administración */
+const MENU: { a: string; t: string; corto?: string; i: LucideIcon; admin: boolean; grupo: string }[] = [
+  { a: '/', t: 'Hoy', i: CheckCircle2, admin: false, grupo: 'Día a día' },
+  { a: '/ahorradores', t: 'Ahorradores', corto: 'Personas', i: Users, admin: false, grupo: 'Grupo' },
+  { a: '/prestamos', t: 'Préstamos', i: HandCoins, admin: false, grupo: 'Grupo' },
+  { a: '/reportes', t: 'Reportes', i: BarChart3, admin: true, grupo: 'Administración' },
+  { a: '/ajustes', t: 'Ajustes', i: Settings, admin: true, grupo: 'Administración' },
 ]
+
+/** Resumen corto de un texto (para detectar cambios en el calendario) */
+function hashCorto(s: string): number {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return h
+}
 
 function Marca({ nombre, modo }: { nombre: string; modo: string }) {
   return (
@@ -60,6 +68,12 @@ export default function App() {
     generarCalendario()
   }, [])
 
+  // Las fechas de reunión definen en qué viernes toca pagar cada préstamo
+  const reuniones = useLiveQuery(() => db.sesiones.toArray())
+  if (reuniones) fijarReuniones(reuniones.filter((s) => s.estado !== 'cancelada').map((s) => s.fecha))
+  // Clave que cambia cuando cambia el calendario: obliga a recalcular las fechas de pago en las pantallas
+  const claveCalendario = reuniones ? reuniones.map((s) => (s.estado === 'cancelada' ? 'x' : s.fecha)).join() : ''
+
   const menu = MENU.filter((m) => !m.admin || esAdmin)
   const modo = esAdmin ? 'Administrador' : 'Modo cobro'
   const alternarAdmin = () => (esAdmin ? salirAdmin() : setPidePin(true))
@@ -71,8 +85,10 @@ export default function App() {
         <div className="px-2 mb-8">
           <Marca nombre={ajustes.nombreGrupo} modo={modo} />
         </div>
-        <nav className="flex-1 space-y-0.5">
-          {menu.map((m) => (
+        <nav className="flex-1">
+          {menu.map((m, i) => (
+            <div key={m.a}>
+              {m.grupo !== menu[i - 1]?.grupo && <div className={`px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-gray-400 ${i ? 'pt-5' : ''}`}>{m.grupo}</div>}
             <NavLink
               key={m.a}
               to={m.a}
@@ -90,6 +106,7 @@ export default function App() {
                 </>
               )}
             </NavLink>
+            </div>
           ))}
         </nav>
         <div className="space-y-2 px-1">
@@ -123,16 +140,20 @@ export default function App() {
         <AvisoInstalar />
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-[calc(var(--nav-h)+1.5rem)]">
-          <Routes>
+          {/* No se muestra nada hasta tener el calendario: las fechas de pago dependen de él */}
+          {reuniones && (
+          <Routes key={claveCalendario.length + ':' + hashCorto(claveCalendario)}>
             <Route path="/" element={<Asistencia />} />
             <Route path="/ahorradores" element={<Ahorradores />} />
             <Route path="/libreta/:libreta" element={<Libreta />} />
             <Route path="/prestamos" element={<Prestamos />} />
-            {esAdmin && <Route path="/calendario" element={<Calendario />} />}
+            {/* El calendario ahora vive dentro de Ajustes */}
+          <Route path="/calendario" element={<Navigate to="/ajustes?seccion=calendario" replace />} />
             {esAdmin && <Route path="/reportes" element={<Reportes />} />}
             {esAdmin && <Route path="/ajustes" element={<Ajustes />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          )}
         </main>
       </div>
 

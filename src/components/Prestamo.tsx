@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { anotar, db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
 import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/validar'
 import { useAdmin, useAjustes } from '../lib/contexto'
-import { fechaCorta, hoyISO, q, redondear, sumar, sumarMeses } from '../lib/formato'
+import { fechaCorta, fechaMedia, hoyISO, q, redondear, sumar, sumarMeses } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, Campo, Dato, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal } from './ui'
 
@@ -26,11 +26,11 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
   const origen = prestamo.origenId ? todos.find((x) => x.id === prestamo.origenId) : undefined
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden break-inside-avoid">
-      <div className="flex flex-wrap items-center gap-2 bg-gray-50 px-4 py-3 border-b">
+    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden break-inside-avoid">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-gray-100">
         <div className="flex-1 min-w-0">
-          <div className="text-xs font-semibold uppercase text-gray-500">{nombreCaja(prestamo.caja)}</div>
-          <div className="font-bold">
+          <div className="text-xs text-gray-500">{nombreCaja(prestamo.caja)}</div>
+          <div className="font-semibold text-gray-900">
             {ordinal(numeroPrestamo(prestamo, todos))} préstamo
             {persona && (
               <span className="font-normal text-gray-600">
@@ -56,6 +56,42 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
         </div>
         {origen && <p className="text-sm text-gray-500">Viene de reestructurar el préstamo del {fechaCorta(origen.fecha)} ({q(origen.monto)}).</p>}
         {prestamo.nota && <p className="text-sm text-gray-500">Nota: {prestamo.nota}</p>}
+
+        {/* Calendario de pagos de interés: uno cada mes */}
+        {est.cuotas.length > 0 && (
+          <div>
+            <div className="text-xs font-medium text-gray-500 mb-2">Pagos de interés (uno cada mes)</div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {est.cuotas.map((c) => (
+                <div
+                  key={c.numero}
+                  className={`rounded-lg border px-3 py-2 ${
+                    c.estado === 'pagado'
+                      ? 'border-emerald-200 bg-emerald-50/50'
+                      : c.estado === 'atrasado'
+                        ? 'border-red-200 bg-red-50/60'
+                        : c.estado === 'toca'
+                          ? 'border-gray-900'
+                          : 'border-gray-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-gray-500">Mes {c.numero}</span>
+                    <span
+                      className={
+                        c.estado === 'pagado' ? 'text-emerald-700' : c.estado === 'atrasado' ? 'text-red-600 font-medium' : c.estado === 'toca' ? 'text-gray-900 font-medium' : 'text-gray-400'
+                      }
+                    >
+                      {{ pagado: 'Pagado', atrasado: 'Atrasado', toca: 'Próximo', pendiente: 'Pendiente' }[c.estado]}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-sm font-medium text-gray-900">{fechaMedia(c.reunion)}</div>
+                  {c.reunion !== c.fecha && <div className="text-[11px] text-gray-400">se cumple el {fechaCorta(c.fecha)}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="tabla">
@@ -234,7 +270,7 @@ function FormPago({ prestamo, pagos, onListo }: { prestamo: Prestamo; pagos: Pag
     >
       <div className="grid grid-cols-2 gap-2">
         <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-amber-700" />
-        <Dato etiqueta="Próximo interés" valor={fechaCorta(est.proximoInteres)} color={est.atrasado ? 'text-red-700' : ''} />
+        <Dato etiqueta={est.atrasado ? 'Debía pagar el' : 'Próximo pago'} valor={fechaCorta(est.proximaReunion)} color={est.atrasado ? 'text-red-700' : ''} />
       </div>
       {est.atrasado && <Aviso tipo="alerta">Interés atrasado: se sugiere el doble ({q(est.interesSugerido)}).</Aviso>}
       <Campo etiqueta="Fecha">

@@ -276,6 +276,64 @@ export function Toast({ mensaje }: { mensaje: string | null }) {
   )
 }
 
+/** Botones de opción pegados (para filtros y pestañas), en lugar de listas desplegables. */
+export function Segmentado<T extends string>({
+  opciones,
+  valor,
+  onCambio,
+  className = '',
+}: {
+  opciones: { v: T; t: ReactNode; n?: number; alerta?: boolean }[]
+  valor: T
+  onCambio: (v: T) => void
+  className?: string
+}) {
+  return (
+    <div className={`inline-flex max-w-full overflow-x-auto rounded-lg bg-gray-100 p-1 ${className}`} role="tablist">
+      {opciones.map((o) => {
+        const activo = o.v === valor
+        return (
+          <button
+            key={o.v}
+            type="button"
+            role="tab"
+            aria-selected={activo}
+            onClick={() => onCambio(o.v)}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
+              activo ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'
+            }`}
+          >
+            {o.t}
+            {o.n != null && o.n > 0 && (
+              <span
+                className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${
+                  o.alerta ? 'bg-red-100 text-red-700' : activo ? 'bg-gray-100 text-gray-700' : 'bg-gray-200/70 text-gray-600'
+                }`}
+              >
+                {o.n}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Fila de cifras principales en un recuadro blanco, separadas por líneas finas. */
+export function Resumen({ items }: { items: { etiqueta: string; valor: ReactNode; color?: string }[] }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 overflow-hidden rounded-xl border border-gray-200/80 bg-white">
+      {items.map((it, i) => (
+        <div key={i} className={`px-4 sm:px-5 py-4 ${i % 2 === 1 ? 'border-l' : ''} ${i >= 2 ? 'border-t sm:border-t-0' : ''} ${i === 2 ? 'sm:border-l' : ''} border-gray-100`}>
+          <div className="text-xs text-gray-500">{it.etiqueta}</div>
+          <div className={`mt-1 text-xl font-semibold tabular-nums tracking-tight ${it.color ?? 'text-gray-900'}`}>{it.valor}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** Título de página con descripción y acciones a la derecha */
 export function Encabezado({ titulo, descripcion, children }: { titulo: ReactNode; descripcion?: ReactNode; children?: ReactNode }) {
   return (
