@@ -1,0 +1,99 @@
+import type { FechaISO } from '../db'
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+export const NOMBRE_DIA = DIAS
+
+const dos = (n: number) => String(n).padStart(2, '0')
+
+export function aISO(d: Date): FechaISO {
+  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`
+}
+
+export function deISO(f: FechaISO): Date {
+  const [y, m, d] = f.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+export function hoyISO(): FechaISO {
+  return aISO(new Date())
+}
+
+export function horaActual(): string {
+  const d = new Date()
+  return `${dos(d.getHours())}:${dos(d.getMinutes())}`
+}
+
+export function sumarDias(f: FechaISO, dias: number): FechaISO {
+  const d = deISO(f)
+  d.setDate(d.getDate() + dias)
+  return aISO(d)
+}
+
+/** Suma meses respetando fin de mes (31 ene + 1 mes = 28/29 feb). */
+export function sumarMeses(f: FechaISO, meses: number): FechaISO {
+  const d = deISO(f)
+  const dia = d.getDate()
+  d.setDate(1)
+  d.setMonth(d.getMonth() + meses)
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  d.setDate(Math.min(dia, ultimo))
+  return aISO(d)
+}
+
+/** 12/12/2025 */
+export function fechaCorta(f?: FechaISO): string {
+  if (!f) return ''
+  const [y, m, d] = f.split('-')
+  return `${d}/${m}/${y}`
+}
+
+/** Viernes 12 de diciembre de 2025 */
+export function fechaLarga(f?: FechaISO): string {
+  if (!f) return ''
+  const d = deISO(f)
+  const dia = DIAS[d.getDay()]
+  return `${dia[0].toUpperCase()}${dia.slice(1)} ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`
+}
+
+/** vie 12 dic */
+export function fechaMedia(f?: FechaISO): string {
+  if (!f) return ''
+  const d = deISO(f)
+  return `${DIAS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}`
+}
+
+export function diaSemana(f: FechaISO): number {
+  return deISO(f).getDay()
+}
+
+const fmtQ = new Intl.NumberFormat('es-GT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Q 1,234.50 */
+export function q(n: number | undefined | null): string {
+  return `Q ${fmtQ.format(n ?? 0)}`
+}
+
+export function redondear(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100
+}
+
+export function sumar<T>(lista: T[], f: (x: T) => number): number {
+  return redondear(lista.reduce((s, x) => s + (f(x) || 0), 0))
+}
+
+/** Quita acentos y pasa a minúsculas para buscar. */
+export function normalizar(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+}
+
+/** "  rosa   ical " -> "Rosa Ical" */
+export function limpiarNombre(s: string): string {
+  return s
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(' ')
+    .map((p) => (p.length > 2 || /^[A-ZÁÉÍÓÚÑ]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p))
+    .join(' ')
+}

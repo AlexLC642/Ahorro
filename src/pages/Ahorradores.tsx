@@ -1,0 +1,208 @@
+import { useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useNavigate } from 'react-router-dom'
+import { db, type Persona } from '../db'
+import { useAdmin } from '../lib/contexto'
+import { useToast } from '../lib/hooks'
+import { hoyISO, normalizar, q, sumar } from '../lib/formato'
+import { estadoPrestamo } from '../lib/prestamos'
+import { leerListadoExcel } from '../lib/respaldo'
+import { Aviso, Boton, Entrada, Insignia, Modal, Tarjeta, Toast, Vacio } from '../components/ui'
+import FormPersona from '../components/FormPersona'
+
+export default function Ahorradores() {
+  const { esAdmin } = useAdmin()
+  const navegar = useNavigate()
+  const [toast, mostrar] = useToast()
+  const [buscar, setBuscar] = useState('')
+  const [verRetirados, setVerRetirados] = useState(false)
+  const [nueva, setNueva] = useState(false)
+  const [importar, setImportar] = useState(false)
+
+  const datos = useLiveQuery(async () => {
+    const [personas, asistencias, prestamos, pagos] = await Promise.all([
+      db.personas.toArray(),
+      db.asistencias.toArray(),
+      db.prestamos.where({ estado: 'activo' }).toArray(),
+      db.pagos.toArray(),
+    ])
+    return { personas, asistencias, prestamos, pagos }
+  })
+
+  const filas = useMemo(() => {
+    if (!datos) return []
+    const ahorro = new Map<number, number>()
+    for (const a of datos.asistencias) ahorro.set(a.libreta, (ahorro.get(a.libreta) ?? 0) + a.ahorro)
+    const deuda = new Map<number, number>()
+    for (const p of datos.prestamos) deuda.set(p.libreta, (deuda.get(p.libreta) ?? 0) + estadoPrestamo(p, datos.pagos).saldo)
+    const t = normalizar(buscar)
+    return datos.personas
+      .filter((p) => verRetirados || p.activo)
+      .filter((p) => !t || String(p.libreta) === t || normalizar(p.nombre).includes(t))
+      .sort((a, b) => a.libreta - b.libreta)
+      .map((p) => ({ p, ahorro: ahorro.get(p.libreta) ?? 0, deuda: deuda.get(p.libreta) ?? 0 }))
+  }, [datos, buscar, verRetirados])
+
+  if (!datos) return null
+  const totalActivos = datos.personas.filter((p) => p.activo).length
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1">
+          <h2 className="text-2xl font-bold">Ahorradores</h2>
+          <p className="text-sm text-gray-500">{totalActivos} activos</p>
+        </div>
+        {esAdmin && (
+          <>
+            <Boton variante="secundario" onClick={() => setImportar(true)}>
+              📥 Importar desde Excel
+            </Boton>
+            <Boton onClick={() => setNueva(true)}>+ Inscribir</Boton>
+          </>
+        )}
+      </div>
+
+      <Tarjeta>
+        <div className="flex flex-wrap gap-3 mb-3">
+          <Entrada value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por número o nombre…" className="flex-1 min-w-48" />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={verRetirados} onChange={(e) => setVerRetirados(e.target.checked)} className="size-4 accent-emerald-700" />
+            Ver retirados
+          </label>
+        </div>
+        {filas.length === 0 ? (
+          <Vacio>{datos.personas.length === 0 ? 'Todavía no hay ahorradores. Inscríbalos o impórtelos desde Excel.' : 'Nadie coincide con la búsqueda.'}</Vacio>
+        ) : (
+          <div className="overflow-x-auto -mx-4 sm:mx-0">
+            <table className="tabla">
+              <thead>
+                <tr>
+                  <th className="w-16 text-center">Libreta</th>
+                  <th>Nombre</th>
+                  <th className="hidden sm:table-cell">Teléfono</th>
+                  <th className="num">Ahorrado</th>
+                  <th className="num">Debe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filas.map(({ p, ahorro, deuda }) => (
+                  <tr key={p.libreta} onClick={() => navegar(`/libreta/${p.libreta}`)} className="cursor-pointer">
+                    <td className="text-center font-bold">{p.libreta}</td>
+                    <td>
+                      {p.nombre} {!p.activo && <Insignia color="rojo">Retirado</Insignia>}
+                    </td>
+                    <td className="hidden sm:table-cell text-gray-600">{p.telefono}</td>
+                    <td className="num">{q(ahorro)}</td>
+                    <td className={`num ${deuda > 0 ? 'text-amber-700 font-semibold' : 'text-gray-400'}`}>{deuda > 0 ? q(deuda) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-bold">
+                  <td></td>
+                  <td>Total</td>
+                  <td className="hidden sm:table-cell"></td>
+                  <td className="num">{q(sumar(filas, (f) => f.ahorro))}</td>
+                  <td className="num">{q(sumar(filas, (f) => f.deuda))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Tarjeta>
+
+      <Modal abierto={nueva} onCerrar={() => setNueva(false)} titulo="Inscribir ahorrador">
+        <FormPersona
+          inicial={{ libreta: siguienteLibreta(datos.personas) }}
+          onGuardado={(p) => {
+            setNueva(false)
+            mostrar(`Inscrito: ${p.libreta} · ${p.nombre}`)
+          }}
+        />
+      </Modal>
+
+      <Importar abierto={importar} onCerrar={() => setImportar(false)} existentes={datos.personas} onHecho={mostrar} />
+      <Toast mensaje={toast} />
+    </div>
+  )
+}
+
+function siguienteLibreta(personas: Persona[]): number {
+  return personas.reduce((m, p) => Math.max(m, p.libreta), 0) + 1
+}
+
+function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean; onCerrar: () => void; existentes: Persona[]; onHecho: (m: string) => void }) {
+  const [lista, setLista] = useState<Pick<Persona, 'libreta' | 'nombre'>[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const ya = new Set(existentes.map((p) => p.libreta))
+  const nuevos = (lista ?? []).filter((p) => !ya.has(p.libreta))
+
+  const cerrar = () => {
+    setLista(null)
+    setError(null)
+    onCerrar()
+  }
+
+  return (
+    <Modal abierto={abierto} onCerrar={cerrar} titulo="Importar ahorradores desde Excel" ancho="max-w-2xl">
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600">
+          Elija un Excel como <b>“LISTADO DE AHORRADORAS”</b>. Se toma la columna <b>No</b> como número de libreta y <b>Nombres</b> como nombre. Los
+          números que ya existen no se tocan.
+        </p>
+        <input
+          type="file"
+          accept=".xlsx,.xls,.xlsb,.csv"
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            if (!f) return
+            setError(null)
+            try {
+              const r = await leerListadoExcel(f)
+              if (!r.length) setError('No encontré una columna “Nombres” con números de libreta en ese archivo.')
+              setLista(r)
+            } catch (err) {
+              setError(`No se pudo leer el archivo: ${(err as Error).message}`)
+            }
+          }}
+          className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-800"
+        />
+        {error && <Aviso tipo="error">{error}</Aviso>}
+        {lista && lista.length > 0 && (
+          <>
+            <Aviso tipo="info">
+              Encontré <b>{lista.length}</b> personas. <b>{nuevos.length}</b> son nuevas
+              {lista.length - nuevos.length > 0 && `, ${lista.length - nuevos.length} ya estaban`}. Revise los nombres; después puede corregirlos uno por uno.
+            </Aviso>
+            <div className="max-h-72 overflow-y-auto rounded-xl border">
+              <table className="tabla">
+                <tbody>
+                  {lista.map((p) => (
+                    <tr key={p.libreta} className={ya.has(p.libreta) ? 'opacity-40' : ''}>
+                      <td className="w-14 text-center font-bold">{p.libreta}</td>
+                      <td>{p.nombre}</td>
+                      <td className="text-xs text-gray-500">{ya.has(p.libreta) ? 'ya existe' : 'nuevo'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Boton
+              grande
+              className="w-full"
+              disabled={!nuevos.length}
+              onClick={async () => {
+                await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: hoyISO() })))
+                onHecho(`Se importaron ${nuevos.length} ahorradores`)
+                cerrar()
+              }}
+            >
+              Importar {nuevos.length} ahorradores
+            </Boton>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}

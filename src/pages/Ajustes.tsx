@@ -1,0 +1,275 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useInstalar } from '../lib/instalar'
+import { activarBiometria, biometriaDisponible, llaveGuardada, olvidarBiometria } from '../lib/biometria'
+import { AJUSTES_INICIALES, completarAjustes, db, type Ajustes as TAjustes } from '../db'
+import { useToast } from '../lib/hooks'
+import { fechaCorta, NOMBRE_DIA } from '../lib/formato'
+import { generarCalendario } from '../lib/sesiones'
+import { exportarRespaldo, importarRespaldo, ultimoRespaldo } from '../lib/respaldo'
+import { Aviso, Boton, Campo, Entrada, EntradaQ, Selector, Tarjeta, Toast } from '../components/ui'
+
+function TarjetaCelular({ nombreGrupo, mostrar }: { nombreGrupo: string; mostrar: (m: string) => void }) {
+  const { instalada, puedeInstalar, esIOS, instalar } = useInstalar()
+  const [disponible, setDisponible] = useState<boolean | null>(null)
+  const [activa, setActiva] = useState(!!llaveGuardada())
+
+  useEffect(() => {
+    biometriaDisponible().then(setDisponible)
+  }, [])
+
+  return (
+    <Tarjeta titulo="📱 Celular">
+      <div className="space-y-4">
+        <div>
+          <h4 className="font-semibold">Instalar como app</h4>
+          {instalada ? (
+            <p className="text-sm text-emerald-700">✓ Ya está instalada en este aparato.</p>
+          ) : puedeInstalar ? (
+            <Boton className="mt-2" onClick={instalar}>
+              📲 Instalar app
+            </Boton>
+          ) : esIOS ? (
+            <p className="text-sm text-gray-600">
+              En iPhone: abra la página en <b>Safari</b> → botón <b>Compartir</b> → <b>“Agregar a inicio”</b>.
+            </p>
+          ) : (
+            <p className="text-sm text-gray-600">
+              En Android: menú <b>⋮</b> de Chrome → <b>“Instalar app”</b> o <b>“Agregar a pantalla principal”</b>.
+            </p>
+          )}
+        </div>
+
+        <div className="border-t pt-4">
+          <h4 className="font-semibold">Entrar con huella o rostro</h4>
+          <p className="text-sm text-gray-600 mb-2">
+            Para entrar como administrador sin escribir el PIN, con la huella, Face ID o el bloqueo del celular. Se activa en cada aparato por separado. El
+            PIN sigue funcionando.
+          </p>
+          {disponible === false ? (
+            <Aviso tipo="info">Este aparato o navegador no tiene huella/rostro disponible, o la página no está en una dirección segura (https).</Aviso>
+          ) : activa ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-emerald-700 font-semibold">✓ Activada en este aparato</span>
+              <Boton
+                variante="fantasma"
+                onClick={() => {
+                  olvidarBiometria()
+                  setActiva(false)
+                  mostrar('Huella desactivada en este aparato')
+                }}
+              >
+                Desactivar
+              </Boton>
+            </div>
+          ) : (
+            <Boton
+              variante="secundario"
+              disabled={!disponible}
+              onClick={async () => {
+                try {
+                  await activarBiometria(nombreGrupo)
+                  setActiva(true)
+                  mostrar('Listo: ya puede entrar con su huella o rostro')
+                } catch (e) {
+                  mostrar(`No se activó: ${(e as Error).message}`)
+                }
+              }}
+            >
+              👆 Activar huella / rostro
+            </Boton>
+          )}
+        </div>
+      </div>
+    </Tarjeta>
+  )
+}
+
+export default function Ajustes() {
+  // undefined = todavía cargando; null = nunca se han guardado
+  const guardados = useLiveQuery(() => db.ajustes.get('ajustes').then((x) => x ?? null))
+  if (guardados === undefined) return null
+  return <FormAjustes inicial={guardados ? completarAjustes(guardados) : AJUSTES_INICIALES} />
+}
+
+function FormAjustes({ inicial }: { inicial: TAjustes }) {
+  const [a, setA] = useState<TAjustes>(inicial)
+  const [toast, mostrar] = useToast()
+
+  const set = <K extends keyof TAjustes>(k: K, v: TAjustes[K]) => setA({ ...a, [k]: v })
+  const setMulta = (k: keyof TAjustes['multas'], v: number | '') => setA({ ...a, multas: { ...a.multas, [k]: Number(v) || 0 } })
+  const num = (v: number | '') => Number(v) || 0
+
+  const guardar = async () => {
+    if (a.pinAdmin.trim().length < 4) return mostrar('El PIN debe tener al menos 4 números')
+    await db.ajustes.put({ ...a, id: 'ajustes' })
+    const nuevas = await generarCalendario()
+    mostrar(nuevas ? `Guardado. Se agregaron ${nuevas} reuniones al calendario.` : 'Guardado')
+  }
+
+  const ultimo = ultimoRespaldo()
+
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <h2 className="text-2xl font-bold">Ajustes</h2>
+
+      {/* Respaldos primero: es lo más importante */}
+      <Tarjeta titulo="💾 Respaldo de datos">
+        <p className="text-sm text-gray-600 mb-3">
+          Los datos se guardan <b>solo en este aparato</b>. Descargue un respaldo cada semana y guárdelo en una USB, en Drive o mándelo por WhatsApp. Si el
+          aparato se pierde o se daña, con ese archivo recupera todo.
+        </p>
+        {ultimo ? <p className="text-sm mb-3">Último respaldo: <b>{fechaCorta(ultimo)}</b></p> : <Aviso tipo="alerta">Todavía no ha hecho ningún respaldo en este aparato.</Aviso>}
+        <div className="flex flex-wrap gap-2 mt-3">
+          <Boton
+            onClick={async () => {
+              await exportarRespaldo()
+              mostrar('Respaldo descargado')
+            }}
+          >
+            ⬇️ Descargar respaldo
+          </Boton>
+          <label className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold bg-white text-emerald-800 border border-emerald-200 hover:bg-emerald-50 cursor-pointer">
+            ⬆️ Cargar respaldo
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f) return
+                if (!confirm('Esto REEMPLAZA todos los datos de este aparato con los del archivo. ¿Continuar?')) return
+                try {
+                  await importarRespaldo(f)
+                  alert('Respaldo cargado correctamente.')
+                  window.location.reload()
+                } catch (err) {
+                  alert((err as Error).message)
+                }
+              }}
+            />
+          </label>
+        </div>
+      </Tarjeta>
+
+      <TarjetaCelular nombreGrupo={a.nombreGrupo} mostrar={mostrar} />
+
+      <Tarjeta titulo="👥 Grupo">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Campo etiqueta="Nombre del grupo">
+            <Entrada value={a.nombreGrupo} onChange={(e) => set('nombreGrupo', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="PIN de administrador" ayuda="Para entrar al modo administrador">
+            <Entrada value={a.pinAdmin} onChange={(e) => set('pinAdmin', e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
+          </Campo>
+          <Campo etiqueta="Presidenta">
+            <Entrada value={a.presidenta ?? ''} onChange={(e) => set('presidenta', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="Responsable">
+            <Entrada value={a.responsable ?? ''} onChange={(e) => set('responsable', e.target.value)} />
+          </Campo>
+        </div>
+      </Tarjeta>
+
+      <Tarjeta titulo="📅 Ciclo y horario">
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Campo etiqueta="Inicio del ciclo">
+            <Entrada type="date" value={a.fechaInicio} onChange={(e) => set('fechaInicio', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="Cierre de cuenta">
+            <Entrada type="date" value={a.fechaCierre} onChange={(e) => set('fechaCierre', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="Día de reunión">
+            <Selector value={a.diaReunion} onChange={(e) => set('diaReunion', Number(e.target.value))}>
+              {NOMBRE_DIA.map((d, i) => (
+                <option key={d} value={i} className="capitalize">
+                  {d}
+                </option>
+              ))}
+            </Selector>
+          </Campo>
+          <Campo etiqueta="Hora de inicio">
+            <Entrada type="time" value={a.horaInicio} onChange={(e) => set('horaInicio', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="Después de esta hora es tarde">
+            <Entrada type="time" value={a.horaLimite} onChange={(e) => set('horaLimite', e.target.value)} />
+          </Campo>
+          <Campo etiqueta="Ya no se aceptan ahorros">
+            <Entrada type="time" value={a.horaCierre} onChange={(e) => set('horaCierre', e.target.value)} />
+          </Campo>
+        </div>
+        <p className="text-xs text-gray-500 mt-2">Al guardar, se agregan las reuniones que falten en el calendario. Las que ya existen (y las movidas por feriado) no se tocan.</p>
+      </Tarjeta>
+
+      <Tarjeta titulo="💰 Cuotas semanales">
+        <div className="grid sm:grid-cols-4 gap-3">
+          <Campo etiqueta="Ahorro mínimo">
+            <EntradaQ valor={a.ahorroMin} onCambio={(v) => set('ahorroMin', num(v))} />
+          </Campo>
+          <Campo etiqueta="Ahorro máximo">
+            <EntradaQ valor={a.ahorroMax} onCambio={(v) => set('ahorroMax', num(v))} />
+          </Campo>
+          <Campo etiqueta="Caja chica">
+            <EntradaQ valor={a.cuotaCajaChica} onCambio={(v) => set('cuotaCajaChica', num(v))} />
+          </Campo>
+          <Campo etiqueta="Rifa">
+            <EntradaQ valor={a.cuotaRifa} onCambio={(v) => set('cuotaRifa', num(v))} />
+          </Campo>
+        </div>
+      </Tarjeta>
+
+      <Tarjeta titulo="⚠️ Multas">
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Campo etiqueta="Llegar tarde">
+            <EntradaQ valor={a.multas.tarde} onCambio={(v) => setMulta('tarde', v)} />
+          </Campo>
+          <Campo etiqueta="No asistir">
+            <EntradaQ valor={a.multas.no_asistio} onCambio={(v) => setMulta('no_asistio', v)} />
+          </Campo>
+          <Campo etiqueta="No ahorrar">
+            <EntradaQ valor={a.multas.no_ahorro} onCambio={(v) => setMulta('no_ahorro', v)} />
+          </Campo>
+          <Campo etiqueta="No traer libreta">
+            <EntradaQ valor={a.multas.sin_libreta} onCambio={(v) => setMulta('sin_libreta', v)} />
+          </Campo>
+          <Campo etiqueta="Reposición / pérdida de libreta">
+            <EntradaQ valor={a.multas.perdida_libreta} onCambio={(v) => setMulta('perdida_libreta', v)} />
+          </Campo>
+        </div>
+      </Tarjeta>
+
+      <Tarjeta titulo="💵 Préstamos">
+        <div className="grid sm:grid-cols-3 gap-3">
+          <Campo etiqueta="Interés mensual Caja Chica (%)">
+            <Entrada type="number" step="0.1" value={a.tasaChica} onChange={(e) => set('tasaChica', Number(e.target.value) || 0)} />
+          </Campo>
+          <Campo etiqueta="Plazo Caja Chica (meses)">
+            <Entrada type="number" value={a.plazoChica} onChange={(e) => set('plazoChica', Number(e.target.value) || 1)} />
+          </Campo>
+          <div />
+          <Campo etiqueta="Interés mensual Caja Grande (%)">
+            <Entrada type="number" step="0.1" value={a.tasaGrande} onChange={(e) => set('tasaGrande', Number(e.target.value) || 0)} />
+          </Campo>
+          <Campo etiqueta="Plazo Caja Grande (meses)">
+            <Entrada type="number" value={a.plazoGrande} onChange={(e) => set('plazoGrande', Number(e.target.value) || 1)} />
+          </Campo>
+          <div />
+          <Campo etiqueta="Préstamo mínimo (caja chica)">
+            <EntradaQ valor={a.prestamoMin} onCambio={(v) => set('prestamoMin', num(v))} />
+          </Campo>
+          <Campo etiqueta="Préstamo máximo">
+            <EntradaQ valor={a.prestamoMax} onCambio={(v) => set('prestamoMax', num(v))} />
+          </Campo>
+        </div>
+      </Tarjeta>
+
+      <div className="sticky sobre-nav">
+        <Boton grande className="w-full shadow-lg" onClick={guardar}>
+          Guardar ajustes
+        </Boton>
+      </div>
+      <Toast mensaje={toast} />
+    </div>
+  )
+}

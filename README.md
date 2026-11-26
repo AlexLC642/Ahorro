@@ -1,0 +1,53 @@
+# Grupo de Ahorro
+
+App para llevar el ahorro semanal, préstamos (Caja Chica y Caja Grande), multas y el cierre del año.
+Funciona **sin internet** y se instala en el celular como una app normal (PWA).
+
+## Usar en su computadora
+
+Este proyecto usa **pnpm** (no npm). No hace falta instalarlo aparte: Node ya trae `corepack`.
+
+```bash
+corepack pnpm install     # la primera vez
+corepack pnpm dev         # abrir en http://localhost:5173
+corepack pnpm build       # generar la versión final (carpeta dist/)
+corepack pnpm preview     # probar la versión final (con modo sin internet)
+corepack pnpm iconos      # regenerar los íconos PNG si cambia public/icon.svg
+```
+
+## Publicar en Vercel (gratis)
+
+1. Subir esta carpeta a un repositorio de GitHub.
+2. En vercel.com → *Add New → Project* → elegir el repositorio → *Deploy*.
+   `vercel.json` ya trae todo configurado (pnpm, rutas y caché de la app).
+3. Cada vez que se suba un cambio a GitHub, Vercel publica la nueva versión sola,
+   y los celulares se actualizan solos la próxima vez que abran la app con internet.
+
+## Instalar en el celular
+
+- **Android (Chrome):** abrir el link → botón *Instalar* (o menú ⋮ → *Instalar app*).
+- **iPhone (Safari):** abrir el link → *Compartir* → *Agregar a inicio*.
+
+Después de instalarla, ábrala siempre desde el ícono **Ahorro**: así funciona sin internet
+y el teléfono no borra los datos.
+
+## Cómo se usa
+
+- **Hoy**: escribir el número de libreta → Enter → ahorro → Enter. En la misma pantalla se cobran
+  multas pendientes, intereses y abonos de préstamos.
+- **🔒 Admin**: PIN (inicial `1234`, cámbielo en Ajustes) o **huella / Face ID** (se activa en Ajustes → Celular).
+- **Respaldo**: Ajustes → *Descargar respaldo*, cada semana. Los datos viven solo en el aparato.
+
+## Reglas del grupo que aplica la app
+
+- Ahorro semanal Q30–Q200 · caja chica Q4 · rifa Q1 · reunión los viernes 2:00–3:00 pm.
+- Multas: tarde Q2 · no asistir Q2 (al cerrar el día) · no ahorrar Q3 (opcional) · sin libreta Q5 · pérdida de libreta Q50.
+- Préstamos: interés 5 % mensual sobre lo que se debe (Q1,000 → Q50 al mes), plazo 3 meses en caja chica,
+  interés doble si se atrasa, reestructuración (el último interés va a caja chica).
+- Cierre: se reparte entre todos los intereses de caja chica + caja chica + rifa + multas;
+  los intereses de caja grande se devuelven a quien los pagó; quien se retira recibe solo su ahorro.
+
+## Tecnologías
+
+React + TypeScript + Vite + Tailwind · Dexie (IndexedDB) para guardar en el aparato ·
+vite-plugin-pwa (sin internet + instalable) · WebAuthn (huella/rostro) · SheetJS (Excel).
