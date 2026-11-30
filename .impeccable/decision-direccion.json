@@ -1,0 +1,129 @@
+{
+  "title": "Elija el estilo de la app",
+  "question": "El sorteo asignó «Telar del grupo». Puede quedarse con ese, tomar otro, o pedir otra tanda.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Telar del grupo",
+      "kicker": "THE ROLL",
+      "lineage": "Tejido de telar de cintura guatemalteco: franjas, conteo de hilos, brocado",
+      "thesis": "Cada reunión es una pasada del telar: el año del grupo se va tejiendo, franja por franja.",
+      "palette": ["#23224a", "#c0262d", "#f0a818", "#127a5b", "#fcfbf8"],
+      "materials": ["franjas de color sólido", "cuadrícula de conteo de hilos", "brocado geométrico solo en orillas"],
+      "viewport": "Inicio abre con la tela del ciclo (una franja por viernes, tejidas las que ya pasaron) y debajo el cobro de hoy con el número de libreta en grande.",
+      "risk": "Si el motivo se usa de adorno se vuelve disfraz: no se copian patrones de ningún pueblo, solo la disciplina de franjas y conteo.",
+      "raised": [
+        { "from": "challenger-labanotation", "raise": "Las franjas miden exacto: su largo es el monto real, nunca un adorno." },
+        { "from": "challenger-zoo", "raise": "Cada sección es dueña de un color sólido entero (Cobro, Préstamos, Personas), no de un acento suelto." },
+        { "from": "challenger-bitmap", "raise": "Los montos en Q se repiten a varias escalas con el mismo dibujo de número, de titular a tabla." },
+        { "from": "challenger-emission", "raise": "El estado nunca va solo por color: franja llena = pagado, punteada = pendiente, tachada = anulado." }
+      ]
+    },
+    {
+      "id": "model-pick",
+      "label": "Billete de quetzal",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "Billetes del Banco de Guatemala: color por denominación, numerales grabados, guilloche",
+      "thesis": "La app se lee como dinero guatemalteco: los montos se imprimen como numerales de billete y cada concepto tiene su tinta.",
+      "palette": ["#6b3f8f", "#b23a3a", "#2f5d9a", "#d9822b", "#8a5a3c", "#f3f1ea"],
+      "materials": ["guilloche fino", "numerales grabados", "papel moneda"],
+      "viewport": "El total recibido hoy grande como numeral de billete, con el desglose (ahorro, caja chica, multas, intereses) en bandas de tinta.",
+      "risk": "Las tintas pueden confundirse con colores de estado, y el guilloche se vuelve adorno si no ordena nada."
+    },
+    {
+      "id": "challenger-tablero",
+      "label": "Tablero de salidas",
+      "verdict": "competitive",
+      "lineage": "Pase de abordar + tablero de vuelos que se reordena en vivo",
+      "thesis": "El cobro del viernes como tablero: la fila de quien llega se reordena en su sitio y lo que cambió queda encendido.",
+      "palette": ["#111111", "#f4f4f0", "#ffd400", "#ffffff"],
+      "materials": ["paneles de alto contraste", "bloque monoespaciado"],
+      "viewport": "Tablero de la reunión con las libretas por orden de llegada; el comprobante de cada persona en segmentos (ahorro, multa, interés, abono).",
+      "case": "Gana en claridad del cobro (quién falta, qué cambió); pierde en identificación: el grupo no vive en aeropuertos.",
+      "risk": "Se siente frío y ajeno al grupo.",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board.webp"
+    },
+    {
+      "id": "challenger-catalogo",
+      "label": "Hoja de cuadros numerados",
+      "verdict": "competitive",
+      "lineage": "Catálogo impreso de cientos de cuadritos numerados, marcados a lapicero",
+      "thesis": "Todas las libretas como cuadros numerados en una sola hoja: se encierra en círculo quien llegó y se tacha lo cobrado.",
+      "palette": ["#1a1a1a", "#e9e6dd", "#e2462f"],
+      "materials": ["papel periódico", "tinta negra", "marca de lapicero"],
+      "viewport": "Cuadrícula de libretas 1 a N; tocar un número abre su cobro; los que faltan quedan sin marcar.",
+      "case": "Muy claro para la asistencia y recuerda al listado de papel; identificación media.",
+      "risk": "Con muchos ahorradores los cuadros quedan pequeños en el celular.",
+      "hero": "https://impeccable.style/worlds/cards/pop-culture-shelf-doujin-event-catalog-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/pop-culture-shelf-doujin-event-catalog.webp"
+    },
+    {
+      "id": "challenger-labanotation",
+      "label": "Partitura de danza",
+      "verdict": "declined",
+      "lineage": "Labanotation: bloques cuyo largo es la duración exacta",
+      "thesis": "Cada préstamo como un bloque cuyo largo es su plazo.",
+      "palette": ["#ffffff", "#111111", "#d9d9d9"],
+      "materials": ["papel de partitura", "bloques sombreados"],
+      "viewport": "Préstamos como columnas que suben en el tiempo.",
+      "case": "Nadie en el grupo lee partituras; se pierde en ambos ejes.",
+      "kept": "Medida exacta: el largo de cada franja es el monto real.",
+      "risk": "Ilegible para el grupo.",
+      "hero": "https://impeccable.style/worlds/cards/notation-diagram-systems-labanotation-hero.webp"
+    },
+    {
+      "id": "challenger-zoo",
+      "label": "Mapa de parque",
+      "verdict": "declined",
+      "lineage": "Mapa guía de zoológico en zonas de color plano",
+      "thesis": "Cada sección como una zona de color plano en un mapa.",
+      "palette": ["#8ed462", "#f5f1e4", "#2c2e2a", "#ff705d"],
+      "materials": ["color plano", "contornos curvos"],
+      "viewport": "Inicio como mapa de zonas.",
+      "case": "Juguetón de más para dinero; pierde en ambos ejes.",
+      "kept": "Compromiso total de color: cada sección es dueña de un color entero.",
+      "risk": "Poco serio para cuentas.",
+      "hero": "https://impeccable.style/worlds/cards/aww2-zoo-gardens-guide-map-hero.webp"
+    },
+    {
+      "id": "challenger-bitmap",
+      "label": "Muestrario de letra pixelada",
+      "verdict": "declined",
+      "lineage": "Muestrarios tipográficos Emigre",
+      "thesis": "Números pixelados a escala de cartel.",
+      "palette": ["#ffffff", "#111111", "#ff3b00"],
+      "materials": ["píxel", "trama de puntos"],
+      "viewport": "Total del día en números pixelados gigantes.",
+      "case": "Estético pero ajeno al grupo y menos legible.",
+      "kept": "Un mismo dibujo de número repetido a varias escalas.",
+      "risk": "Cansa y se lee mal en celular.",
+      "hero": "https://impeccable.style/worlds/cards/emigre-bitmap-specimen-hero.webp"
+    },
+    {
+      "id": "challenger-emission",
+      "label": "Riel de líneas finas",
+      "verdict": "declined",
+      "lineage": "Espectrograma: estado por forma de línea, no por color",
+      "thesis": "Todo cuelga de un riel; el estado se dice con la forma de la línea.",
+      "palette": ["#2a2a2a", "#e8e4da", "#ffd23f"],
+      "materials": ["fondo carbón", "líneas de un pixel"],
+      "viewport": "Un riel con marcas por reunión.",
+      "case": "Oscuro y técnico; pierde en ambos ejes.",
+      "kept": "El estado se dice con forma (lleno, punteado, tachado), nunca solo con color.",
+      "risk": "Demasiado técnico y oscuro.",
+      "hero": "https://impeccable.style/worlds/cards/operate-c-emission-line-rail-hero.webp"
+    }
+  ],
+  "reroll": { "registers": ["safer", "bolder"] },
+  "canon": true,
+  "canonCard": {
+    "label": "El estándar de apps de finanzas",
+    "thesis": "Lo que hacen todas las apps de finanzas, hecho con mucho cuidado.",
+    "palette": ["#ffffff", "#111827", "#059669"],
+    "materials": ["tarjetas blancas", "cuadrícula limpia"],
+    "viewport": "Panel con indicadores en tarjetas y menú lateral.",
+    "risk": "Se parece a lo que tiene ahora y a cualquier otra app."
+  },
+  "steer": true
+}

@@ -13,6 +13,10 @@ export interface Persona {
   fechaIngreso: FechaISO
   fechaRetiro?: FechaISO
   notas?: string
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
 /** Un día de reunión (normalmente viernes). */
@@ -35,6 +39,10 @@ export interface Asistencia {
   rifa: number
   tarde: boolean
   nota?: string
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
 export type TipoMulta = 'tarde' | 'no_asistio' | 'no_ahorro' | 'sin_libreta' | 'perdida_libreta' | 'otra'
@@ -50,6 +58,13 @@ export interface Multa {
   pagada: boolean
   sesionPagoId?: number
   fechaPago?: FechaISO
+  /** Quién cobró la multa y cuándo */
+  cobradoPor?: string
+  cobradoEn?: string
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
 export type Caja = 'chica' | 'grande'
@@ -65,6 +80,10 @@ export interface Prestamo {
   estado: 'activo' | 'pagado' | 'reestructurado'
   origenId?: number // si viene de una reestructuración
   nota?: string
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
 /** Pago de interés y/o abono a capital. */
@@ -80,6 +99,10 @@ export interface PagoPrestamo {
   interesDoble?: boolean
   interesACajaChica?: boolean // regla: en reestructuración el último interés va a caja chica
   nota?: string
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
 export interface Ajustes {
@@ -89,8 +112,8 @@ export interface Ajustes {
   fechaInicio: FechaISO
   fechaCierre: FechaISO
   horaInicio: string // '14:00'
-  horaLimite: string // '15:00' después de esta hora = tarde
-  horaCierre: string // '15:45' después no se aceptan ahorros
+  horaLimite: string // '15:00' desde el minuto siguiente (15:01) es tarde
+  horaCierre: string // '16:00' termina el cobro: ya no se admiten más ahorrantes
   ahorroMin: number
   ahorroMax: number
   cuotaCajaChica: number
@@ -102,7 +125,8 @@ export interface Ajustes {
   plazoGrande: number
   prestamoMin: number
   prestamoMax: number
-  pinAdmin: string
+  /** Ya no se usa: el acceso ahora es con usuarios (se deja para respaldos viejos) */
+  pinAdmin?: string
   /** Dinero que ya había en caja al empezar el ciclo */
   saldoInicial: number
   presidenta?: string
@@ -124,7 +148,7 @@ export const AJUSTES_INICIALES: Ajustes = {
   fechaCierre: '2027-12-10',
   horaInicio: '14:00',
   horaLimite: '15:00',
-  horaCierre: '15:45',
+  horaCierre: '16:00',
   ahorroMin: 30,
   ahorroMax: 200,
   cuotaCajaChica: 4,
@@ -142,7 +166,6 @@ export const AJUSTES_INICIALES: Ajustes = {
   plazoGrande: 3,
   prestamoMin: 1000,
   prestamoMax: 5000,
-  pinAdmin: '1234',
   saldoInicial: 0,
   // Al cierre se entrega todo: intereses de caja chica + los Q5 semanales (caja chica + rifa) + multas
   reparto: {
@@ -151,6 +174,14 @@ export const AJUSTES_INICIALES: Ajustes = {
     incluirMultas: true,
     incluirRifa: true,
   },
+}
+
+/**
+ * Multa semanal: la cuota fija que paga cada quien al llegar (antes "caja chica" Q4 + "rifa" Q1).
+ * Se guarda separada (cajaChica y rifa) para no perder los datos viejos, pero en pantalla es una sola.
+ */
+export function multaSemanal(a: Pick<Ajustes, 'cuotaCajaChica' | 'cuotaRifa'>): number {
+  return Math.round((a.cuotaCajaChica + a.cuotaRifa) * 100) / 100
 }
 
 export const NOMBRE_MULTA: Record<TipoMulta, string> = {
@@ -169,9 +200,13 @@ export interface Salida {
   monto: number
   motivo: string
   libreta?: number // si es para una persona (ej. devolución de ahorro)
+  /** Quién lo registró en la app (nombre del usuario) */
+  registradoPor?: string
+  /** Fecha y hora exacta en que se registró (ISO) */
+  registradoEn?: string
 }
 
-export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 'pago' | 'multa' | 'reunion' | 'ajustes' | 'datos' | 'borrado' | 'salida'
+export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 'pago' | 'multa' | 'reunion' | 'ajustes' | 'datos' | 'borrado' | 'salida' | 'usuario' | 'acceso'
 
 /** Bitácora: cada cambio que se hace queda anotado con fecha y hora. */
 export interface Historial {
@@ -183,6 +218,28 @@ export interface Historial {
   libreta?: number
   monto?: number
   admin: boolean
+  /** Nombre de quien lo hizo (usuario con el que se entró) */
+  usuario?: string
+}
+
+/** Rol de quien usa la app: el administrador puede todo; el cobrador hace lo del día a día. */
+export type Rol = 'admin' | 'cobrador'
+
+export const NOMBRE_ROL: Record<Rol, string> = {
+  admin: 'Administrador',
+  cobrador: 'Cobrador',
+}
+
+/** Persona que usa la app en este aparato (entra con su nombre y su PIN). */
+export interface Usuario {
+  id?: number
+  nombre: string
+  rol: Rol
+  pinHash: string
+  sal: string
+  activo: boolean
+  creado: string
+  ultimoAcceso?: string
 }
 
 export const NOMBRE_HISTORIAL: Record<TipoHistorial, string> = {
@@ -197,6 +254,8 @@ export const NOMBRE_HISTORIAL: Record<TipoHistorial, string> = {
   datos: 'Datos',
   borrado: 'Borrado',
   salida: 'Salida de dinero',
+  usuario: 'Usuario',
+  acceso: 'Acceso',
 }
 
 class AhorroDB extends Dexie {
@@ -209,6 +268,7 @@ class AhorroDB extends Dexie {
   prestamos!: EntityTable<Prestamo, 'id'>
   pagos!: EntityTable<PagoPrestamo, 'id'>
   ajustes!: EntityTable<Ajustes, 'id'>
+  usuarios!: EntityTable<Usuario, 'id'>
 
   constructor() {
     super('grupo-ahorro')
@@ -228,28 +288,95 @@ class AhorroDB extends Dexie {
     this.version(3).stores({
       salidas: '++id, fecha, libreta',
     })
+    this.version(4).stores({
+      usuarios: '++id, nombre',
+    })
+    // El cobro ahora termina a las 16:00 (antes 15:45)
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table('ajustes')
+          .toCollection()
+          .modify((a: Partial<Ajustes>) => {
+            if (a.horaCierre === '15:45') a.horaCierre = '16:00'
+          })
+      })
+    // La multa semanal (caja chica + rifa) la pagan todos los que llegan: se completa en las llegadas que no la tenían
+    this.version(6)
+      .stores({})
+      .upgrade(async (tx) => {
+        const a = completarAjustes(((await tx.table('ajustes').get('ajustes')) ?? {}) as Partial<Ajustes>)
+        await tx
+          .table('asistencias')
+          .toCollection()
+          .modify((x: Asistencia) => {
+            if (!x.cajaChica && !x.rifa) {
+              x.cajaChica = a.cuotaCajaChica
+              x.rifa = a.cuotaRifa
+            }
+          })
+      })
   }
 }
 
 export const db = new AhorroDB()
+
+/*
+ * Constancia automática: todo lo que se crea queda con el nombre de quien lo registró
+ * (préstamos, pagos, llegadas, multas, salidas de dinero e inscripciones).
+ * Al cargar un respaldo se apaga, para no poner otro nombre en registros viejos.
+ */
+let sellar = true
+export async function sinSello<T>(tarea: () => Promise<T>): Promise<T> {
+  sellar = false
+  try {
+    return await tarea()
+  } finally {
+    sellar = true
+  }
+}
+for (const t of [db.personas, db.asistencias, db.multas, db.prestamos, db.pagos, db.salidas] as Dexie.Table<{ registradoPor?: string; registradoEn?: string }, unknown>[]) {
+  t.hook('creating', (_llave, obj) => {
+    if (!sellar) return
+    if (!obj.registradoEn) obj.registradoEn = new Date().toISOString()
+    if (obj.registradoPor) return
+    const quien = usuarioEnSesion()
+    if (quien) obj.registradoPor = quien.nombre
+  })
+}
+
+/** Datos de quién cobra ahora (para multas pagadas después) */
+export function selloCobro(): { cobradoPor?: string; cobradoEn: string } {
+  return { cobradoPor: usuarioEnSesion()?.nombre, cobradoEn: new Date().toISOString() }
+}
+
+/** Clave donde se guarda quién entró (dura mientras la app esté abierta). */
+export const CLAVE_SESION = 'usuario-actual'
+
+/** Quién está usando la app ahora (lo guarda la pantalla de acceso). */
+export function usuarioEnSesion(): { id: number; nombre: string; rol: Rol } | null {
+  try {
+    const v = sessionStorage.getItem(CLAVE_SESION)
+    return v ? JSON.parse(v) : null
+  } catch {
+    return null
+  }
+}
 
 /** Anota un cambio en el historial. Nunca hace fallar la operación principal. */
 export async function anotar(tipo: TipoHistorial, descripcion: string, extra: { libreta?: number; monto?: number } = {}) {
   try {
     const ahora = new Date()
     const p = (n: number) => String(n).padStart(2, '0')
-    let admin = false
-    try {
-      admin = sessionStorage.getItem('modo-admin') === '1'
-    } catch {
-      /* ignorar */
-    }
+    const quien = usuarioEnSesion()
     await db.historial.add({
       momento: ahora.toISOString(),
       fecha: `${ahora.getFullYear()}-${p(ahora.getMonth() + 1)}-${p(ahora.getDate())}`,
       tipo,
       descripcion,
-      admin,
+      admin: quien?.rol === 'admin',
+      usuario: quien?.nombre,
       ...extra,
     })
   } catch {

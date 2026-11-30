@@ -1,20 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useNavigate } from 'react-router-dom'
-import { db, NOMBRE_HISTORIAL, type Ajustes, type TipoHistorial } from '../db'
-import { useAjustes } from '../lib/contexto'
-import { fechaCorta, fechaLarga, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Search } from 'lucide-react'
+import { db, multaSemanal, type Ajustes, type Persona } from '../db'
+import { useAdmin, useAjustes } from '../lib/contexto'
+import { useToast } from '../lib/hooks'
+import { fechaCorta, fechaLarga, fechaMedia, horaMas1, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
 import { sesionSugerida } from '../lib/sesiones'
 import { exportarExcel } from '../lib/respaldo'
 import { calcularCierre } from '../lib/cierre'
 import { descargarPDF } from '../lib/pdf'
 import { cargarDatos, listadoSemana, periodoActual, periodosDelCiclo, resumenPeriodo, type Datos } from '../lib/reportes'
-import { Aparecer, Boton, Dato, Encabezado, Entrada, Segmentado, Selector, Tarjeta, Vacio, EsqueletoPagina } from '../components/ui'
+import { Aparecer, Cifras, Encabezado, Entrada, Modal, Segmentado, Selector, Tarjeta, Toast, Vacio, EsqueletoPagina } from '../components/ui'
+import { InsigniaCaja, PanelesCaja } from '../components/Cajas'
 import Exportar from '../components/Exportar'
-import { ThOrden, useOrden } from '../components/Orden'
+import { ThOrden, useOrden, type Direccion } from '../components/Orden'
 import VistaCaja from '../components/VistaCaja'
-import { useSearchParams } from 'react-router-dom'
+import VistaHistorial from '../components/VistaHistorial'
+
 
 type Vista = 'caja' | 'semana' | 'mes' | 'cierre' | 'historial'
 const VISTAS: [Vista, string][] = [
@@ -27,6 +31,7 @@ const VISTAS: [Vista, string][] = [
 
 export default function Reportes() {
   const ajustes = useAjustes()
+  const { esAdmin } = useAdmin()
   // La pestaña va en la dirección (?vista=caja) para poder llegar directo desde otras pantallas
   const [params, setParams] = useSearchParams()
   const vista: Vista = VISTAS.some(([v]) => v === params.get('vista')) ? (params.get('vista') as Vista) : 'caja'
@@ -36,10 +41,13 @@ export default function Reportes() {
   if (!d) return <EsqueletoPagina />
 
   return (
-    <div className="space-y-4">
-      <Encabezado titulo="Reportes" descripcion="Caja, listados, meses, cierre e historial · todo se descarga en PDF o Excel" />
+    <div className="space-y-5">
+      <Encabezado
+        titulo="Reportes"
+        descripcion={esAdmin ? 'Caja, listados, meses, cierre e historial · todo se descarga en PDF o Excel' : 'Para consultar y descargar en PDF o Excel · los cambios los hace el administrador'}
+      />
       <Segmentado className="no-imprimir" valor={vista} onCambio={setVista} opciones={VISTAS.map(([v, t]) => ({ v, t }))} />
-      <Aparecer key={vista} className="space-y-4">
+      <Aparecer key={vista} className="space-y-5">
         {vista === 'caja' && <VistaCaja d={d} ajustes={ajustes} />}
         {vista === 'semana' && <VistaSemana d={d} ajustes={ajustes} />}
         {vista === 'mes' && <VistaPeriodo d={d} ajustes={ajustes} />}
@@ -50,8 +58,74 @@ export default function Reportes() {
   )
 }
 
-function Celda({ v, fuerte }: { v: number; fuerte?: boolean }) {
-  return <td className={`num ${fuerte ? 'font-semibold' : ''}`}>{v ? q(v) : ''}</td>
+// ---------------------------------------------------------------------
+// Piezas comunes de las tablas
+// ---------------------------------------------------------------------
+
+function Celda({ v, fuerte, className = '' }: { v: number; fuerte?: boolean; className?: string }) {
+  return <td className={`num ${fuerte ? 'font-semibold text-gray-900' : ''} ${className}`}>{v ? q(v) : ''}</td>
+}
+
+/** Primera columna: número de libreta y nombre (se queda fija al desplazar la tabla de lado). */
+function CeldaQuien({ p, nota }: { p: Persona; nota?: ReactNode }) {
+  return (
+    <td className="min-w-[9rem] max-w-[11rem] sm:min-w-[12rem] sm:max-w-[18rem]">
+      <div className="flex items-center gap-2.5">
+        <span className="grid h-7 min-w-7 shrink-0 place-items-center rounded-sm bg-gray-100 px-1 text-[13px] font-semibold tabular-nums text-gray-700">{p.libreta}</span>
+        <span className="min-w-0 flex-1 truncate text-gray-900" title={p.nombre}>
+          {p.nombre}
+        </span>
+        {nota && <span className="hidden sm:contents">{nota}</span>}
+      </div>
+    </td>
+  )
+}
+
+type OrdenQuien = { campo: string; dir: Direccion; tocar: (c: 'libreta' | 'nombre', natural?: Direccion) => void }
+
+/** Encabezado de la columna de quién es: se puede ordenar por número o por nombre. */
+function ThQuien({ orden, rowSpan }: { orden: OrdenQuien; rowSpan?: number }) {
+  const b = (campo: 'libreta' | 'nombre', t: string) => {
+    const activo = orden.campo === campo
+    const I = !activo ? ChevronsUpDown : orden.dir === 'asc' ? ArrowUp : ArrowDown
+    return (
+      <button type="button" onClick={() => orden.tocar(campo)} className={`inline-flex items-center gap-1 cursor-pointer hover:text-gray-900 ${activo ? 'text-gray-900' : ''}`}>
+        {t}
+        <I className={`size-3.5 ${activo ? 'text-anil-700' : 'text-gray-500'}`} />
+      </button>
+    )
+  }
+  return (
+    <th rowSpan={rowSpan} className="align-bottom" aria-sort={orden.campo === 'libreta' || orden.campo === 'nombre' ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <span className="inline-flex items-center gap-4">
+        {b('libreta', 'No')}
+        {b('nombre', 'Nombre')}
+      </span>
+    </th>
+  )
+}
+
+/** Buscador corto para filtrar tablas largas por número o nombre */
+function Buscador({ valor, onCambio }: { valor: string; onCambio: (v: string) => void }) {
+  return (
+    <div className="relative w-full sm:w-56">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-500" />
+      <Entrada value={valor} onChange={(e) => onCambio(e.target.value.slice(0, 40))} placeholder="Buscar no. o nombre" className="!h-10 pl-9 !text-[15px]" aria-label="Buscar ahorrador" />
+    </div>
+  )
+}
+
+const coincide = (p: Persona, t: string) => !t || String(p.libreta) === t || normalizar(p.nombre).includes(t)
+
+/** Aviso cuando la búsqueda no deja a nadie */
+function SinResultados({ columnas, texto = 'Nadie coincide con la búsqueda.' }: { columnas: number; texto?: string }) {
+  return (
+    <tr>
+      <td colSpan={columnas} className="py-8 text-center text-[15px] text-gray-500">
+        {texto}
+      </td>
+    </tr>
+  )
 }
 
 // =====================================================================
@@ -61,17 +135,47 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const activas = d.sesiones.filter((s) => s.estado !== 'cancelada')
   const [sesionId, setSesionId] = useState<number | undefined>(() => sesionSugerida(d.sesiones)?.id)
   const [soloAsistentes, setSoloAsistentes] = useState(false)
+  const [buscar, setBuscar] = useState('')
   const sesion = activas.find((s) => s.id === sesionId) ?? activas[0]
+  const todas = useMemo(() => (sesion ? listadoSemana(d, sesion) : []), [d, sesion])
+  const t = normalizar(buscar)
   const orden = useOrden(
-    sesion ? listadoSemana(d, sesion).filter((f) => !soloAsistentes || f.vino || f.intereses || f.abono || f.multa) : [],
-    { libreta: (f) => f.persona.libreta, nombre: (f) => f.persona.nombre, ahorro: (f) => f.ahorro, prestamos: (f) => f.prestamos, intereses: (f) => f.intereses, abono: (f) => f.abono, caja: (f) => f.cajaChica, rifa: (f) => f.rifa, multa: (f) => f.multa },
+    todas.filter((f) => (!soloAsistentes || f.vino || f.total > 0 || f.prestamo.grande > 0 || f.prestamo.chica > 0) && coincide(f.persona, t)),
+    {
+      libreta: (f) => f.persona.libreta,
+      nombre: (f) => f.persona.nombre,
+      ahorro: (f) => f.ahorro,
+      multa: (f) => f.multa,
+      pg: (f) => f.prestamo.grande,
+      ig: (f) => f.interes.grande,
+      ag: (f) => f.abono.grande,
+      pc: (f) => f.prestamo.chica,
+      ic: (f) => f.interes.chica,
+      ac: (f) => f.abono.chica,
+      total: (f) => f.total,
+    },
     'libreta',
   )
   if (!sesion) return <Vacio>No hay reuniones en el calendario.</Vacio>
   const filas = orden.filas
-  const tot = (k: 'ahorro' | 'prestamos' | 'intereses' | 'abono' | 'cajaChica' | 'rifa' | 'multa') => sumar(filas, (f) => f[k])
-  const recibido = redondear(tot('ahorro') + tot('intereses') + tot('abono') + tot('cajaChica') + tot('rifa') + tot('multa'))
-  const llegaron = filas.filter((f) => f.vino).length
+
+  // Los totales son siempre de toda la reunión (la búsqueda solo filtra lo que se ve)
+  const T = {
+    ahorro: sumar(todas, (f) => f.ahorro),
+    multa: sumar(todas, (f) => f.multa),
+    cuota: sumar(todas, (f) => f.cuota),
+    multas: sumar(todas, (f) => f.multas),
+    pg: sumar(todas, (f) => f.prestamo.grande),
+    ig: sumar(todas, (f) => f.interes.grande),
+    ag: sumar(todas, (f) => f.abono.grande),
+    pc: sumar(todas, (f) => f.prestamo.chica),
+    ic: sumar(todas, (f) => f.interes.chica),
+    ac: sumar(todas, (f) => f.abono.chica),
+    total: sumar(todas, (f) => f.total),
+  }
+  const llegaron = todas.filter((f) => f.vino).length
+  const integrantes = todas.filter((f) => f.persona.activo).length
+  const tardes = todas.filter((f) => f.tarde).length
 
   const pdf = () =>
     descargarPDF(
@@ -79,31 +183,57 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         archivo: `listado-${sesion.fecha}.pdf`,
         titulo: 'Listado de ahorradores',
         subtitulo: `Reunión del ${fechaLarga(sesion.fecha)}${sesion.nota ? ` · ${sesion.nota}` : ''}`,
+        horizontal: true,
         resumen: [
-          { etiqueta: 'Llegaron', valor: `${llegaron} de ${filas.length}` },
-          { etiqueta: 'Ahorro', valor: q(tot('ahorro')) },
-          { etiqueta: 'Caja chica + rifa', valor: q(tot('cajaChica') + tot('rifa')) },
-          { etiqueta: 'Total recibido', valor: q(recibido), destacado: true },
+          [
+            { etiqueta: 'Llegaron', valor: `${llegaron} de ${integrantes}${tardes ? ` · ${tardes} tarde` : ''}` },
+            { etiqueta: 'Ahorro', valor: q(T.ahorro) },
+            { etiqueta: 'Multas (semanal + del día)', valor: q(T.multa) },
+            { etiqueta: 'Total recibido', valor: q(T.total), destacado: true },
+          ],
+          [
+            { etiqueta: 'Caja Grande · intereses y abonos', valor: q(T.ig + T.ag) },
+            { etiqueta: 'Caja Grande · prestado', valor: q(T.pg) },
+            { etiqueta: 'Caja Chica · intereses y abonos', valor: q(T.ic + T.ac) },
+            { etiqueta: 'Caja Chica · prestado', valor: q(T.pc) },
+          ],
         ],
         bloques: [
           {
+            grupos: [{ t: '', n: 5 }, { t: 'Caja Grande', n: 3 }, { t: 'Caja Chica', n: 3 }, { t: '' }],
             columnas: [
-              { t: 'No', tipo: 'n', ancho: 10 },
+              { t: 'No', tipo: 'n', ancho: 9 },
               { t: 'Nombres' },
-              { t: 'Hora', ancho: 12 },
+              { t: 'Llegó', ancho: 20 },
               { t: 'Ahorro', tipo: 'q' },
-              { t: 'Préstamos', tipo: 'q' },
-              { t: 'Intereses', tipo: 'q' },
-              { t: 'Abono préstamo', tipo: 'q' },
-              { t: 'Caja chica', tipo: 'q' },
-              { t: 'Rifa', tipo: 'q' },
               { t: 'Multa', tipo: 'q' },
+              { t: 'Préstamo', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
+              { t: 'Préstamo', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
+              { t: 'Total', tipo: 'q' },
             ],
-            filas: filas.map((f) => [f.persona.libreta, f.persona.nombre, f.vino ? f.hora || 'Sí' : '—', f.ahorro, f.prestamos, f.intereses, f.abono, f.cajaChica, f.rifa, f.multa]),
-            pie: ['', `TOTAL (${llegaron} llegaron)`, '', tot('ahorro'), tot('prestamos'), tot('intereses'), tot('abono'), tot('cajaChica'), tot('rifa'), tot('multa')],
+            filas: filas.map((f) => [
+              f.persona.libreta,
+              f.persona.nombre,
+              f.vino ? [f.hora, f.tarde && 'Tarde'].filter(Boolean).join(' · ') || 'Sí' : 'No llegó',
+              f.ahorro,
+              f.multa,
+              f.prestamo.grande,
+              f.interes.grande,
+              f.abono.grande,
+              f.prestamo.chica,
+              f.interes.chica,
+              f.abono.chica,
+              f.total,
+            ]),
+            pie: ['', `TOTAL (${llegaron} llegaron)`, '', T.ahorro, T.multa, T.pg, T.ig, T.ag, T.pc, T.ic, T.ac, T.total],
+            nota: `Multa = multa semanal (${q(multaSemanal(ajustes))}) + multas del día (tarde desde las ${horaMas1(ajustes.horaLimite)}: ${q(ajustes.multas.tarde)}). Total = todo lo que entregó (sin contar préstamos recibidos).`,
           },
         ],
-        notas: [`Total recibido en la reunión: ${q(recibido)}. Total prestado: ${q(tot('prestamos'))}.`],
+        notas: [`Total recibido en la reunión: ${q(T.total)}. Prestado: Caja Grande ${q(T.pg)} · Caja Chica ${q(T.pc)}.`],
         firmas: true,
       },
       ajustes,
@@ -118,25 +248,31 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             No: f.persona.libreta,
             Nombres: f.persona.nombre,
             Hora: f.hora || null,
+            Tarde: f.tarde ? 'Sí' : null,
             Ahorro: f.ahorro || null,
-            Prestamos: f.prestamos || null,
-            Intereses: f.intereses || null,
-            'Abono Prestamo': f.abono || null,
-            'Caja Chica': f.cajaChica || null,
-            Rifa: f.rifa || null,
             Multa: f.multa || null,
+            'Préstamo Caja Grande': f.prestamo.grande || null,
+            'Interés Caja Grande': f.interes.grande || null,
+            'Abono Caja Grande': f.abono.grande || null,
+            'Préstamo Caja Chica': f.prestamo.chica || null,
+            'Interés Caja Chica': f.interes.chica || null,
+            'Abono Caja Chica': f.abono.chica || null,
+            Total: f.total || null,
           })),
           {
             No: null,
             Nombres: 'TOTAL',
             Hora: null,
-            Ahorro: tot('ahorro'),
-            Prestamos: tot('prestamos'),
-            Intereses: tot('intereses'),
-            'Abono Prestamo': tot('abono'),
-            'Caja Chica': tot('cajaChica'),
-            Rifa: tot('rifa'),
-            Multa: tot('multa'),
+            Tarde: null,
+            Ahorro: T.ahorro,
+            Multa: T.multa,
+            'Préstamo Caja Grande': T.pg,
+            'Interés Caja Grande': T.ig,
+            'Abono Caja Grande': T.ag,
+            'Préstamo Caja Chica': T.pc,
+            'Interés Caja Chica': T.ic,
+            'Abono Caja Chica': T.ac,
+            Total: T.total,
           },
         ],
       },
@@ -145,112 +281,299 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   return (
     <>
       <div className="no-imprimir flex flex-wrap items-center gap-3">
-        <Selector value={sesion.id} onChange={(e) => setSesionId(Number(e.target.value))} className="!w-auto">
+        <Selector value={sesion.id} onChange={(e) => setSesionId(Number(e.target.value))} className="!w-auto" aria-label="Reunión">
           {activas.map((s, i) => (
             <option key={s.id} value={s.id}>
               {String(i + 1).padStart(2, '0')} · {fechaCorta(s.fecha)}
             </option>
           ))}
         </Selector>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={soloAsistentes} onChange={(e) => setSoloAsistentes(e.target.checked)} className="size-4 accent-emerald-700" />
+        <label className="flex items-center gap-2 text-[15px]">
+          <input type="checkbox" checked={soloAsistentes} onChange={(e) => setSoloAsistentes(e.target.checked)} className="size-4 accent-anil-700" />
           Solo los que llegaron
         </label>
         <div className="flex-1" />
         <Exportar pdf={pdf} excel={excel} />
       </div>
 
-      <Tarjeta>
-        <h3 className="font-bold text-lg mb-3">
-          {ajustes.nombreGrupo} · {fechaLarga(sesion.fecha)}
-        </h3>
-        <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="tabla">
+      <Cifras
+        items={[
+          { etiqueta: 'Llegaron', valor: `${llegaron} de ${integrantes}`, detalle: tardes ? `${tardes} tarde` : 'Nadie tarde' },
+          { etiqueta: 'Ahorro', valor: q(T.ahorro) },
+          { etiqueta: 'Multas', valor: q(T.multa), detalle: `Semanal ${q(T.cuota)} · otras ${q(T.multas)}` },
+          { etiqueta: 'Total recibido', valor: q(T.total), color: 'text-anil-700' },
+        ]}
+      />
+      <PanelesCaja
+        grande={[
+          { etiqueta: 'Prestado', valor: T.pg, tono: 'sale' },
+          { etiqueta: 'Intereses', valor: T.ig },
+          { etiqueta: 'Abonos', valor: T.ag },
+        ]}
+        chica={[
+          { etiqueta: 'Prestado', valor: T.pc, tono: 'sale' },
+          { etiqueta: 'Intereses', valor: T.ic },
+          { etiqueta: 'Abonos', valor: T.ac },
+        ]}
+      />
+
+      <Tarjeta className="!p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-5">
+          <h3 className="flex-1 min-w-52 text-[17px] font-semibold text-gray-900">
+            {ajustes.nombreGrupo} · {fechaLarga(sesion.fecha)}
+          </h3>
+          <Buscador valor={buscar} onCambio={setBuscar} />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="tabla tabla-fija">
             <thead>
               <tr>
-                <ThOrden orden={orden} campo="libreta">No</ThOrden>
-                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
-                <ThOrden orden={orden} campo="ahorro" num>Ahorro</ThOrden>
-                <ThOrden orden={orden} campo="prestamos" num>Préstamos</ThOrden>
-                <ThOrden orden={orden} campo="intereses" num>Intereses</ThOrden>
-                <ThOrden orden={orden} campo="abono" num>Abono préstamo</ThOrden>
-                <ThOrden orden={orden} campo="caja" num>Caja chica</ThOrden>
-                <ThOrden orden={orden} campo="rifa" num>Rifa</ThOrden>
-                <ThOrden orden={orden} campo="multa" num>Multa</ThOrden>
+                <ThQuien orden={orden} rowSpan={2} />
+                <ThOrden orden={orden} campo="ahorro" num rowSpan={2} className="align-bottom">
+                  Ahorro
+                </ThOrden>
+                <ThOrden orden={orden} campo="multa" num rowSpan={2} className="align-bottom">
+                  Multa
+                </ThOrden>
+                <th colSpan={3} className="grupo sep border-maiz-700">
+                  Caja Grande
+                </th>
+                <th colSpan={3} className="grupo sep border-maiz-400">
+                  Caja Chica
+                </th>
+                <ThOrden orden={orden} campo="total" num rowSpan={2} className="sep align-bottom pr-4 sm:pr-5">
+                  Total
+                </ThOrden>
+              </tr>
+              <tr>
+                <ThOrden orden={orden} campo="pg" num className="sep">
+                  Préstamo
+                </ThOrden>
+                <ThOrden orden={orden} campo="ig" num>
+                  Interés
+                </ThOrden>
+                <ThOrden orden={orden} campo="ag" num>
+                  Abono
+                </ThOrden>
+                <ThOrden orden={orden} campo="pc" num className="sep">
+                  Préstamo
+                </ThOrden>
+                <ThOrden orden={orden} campo="ic" num>
+                  Interés
+                </ThOrden>
+                <ThOrden orden={orden} campo="ac" num>
+                  Abono
+                </ThOrden>
               </tr>
             </thead>
             <tbody>
+              {filas.length === 0 && <SinResultados columnas={10} texto={todas.length ? undefined : 'Nadie inscrito todavía.'} />}
               {filas.map((f) => (
-                <tr key={f.persona.libreta} className={f.vino ? '' : 'text-gray-400'}>
-                  <td className="text-center font-semibold">{f.persona.libreta}</td>
-                  <td>{f.persona.nombre}</td>
+                <tr key={f.persona.libreta} className={f.vino ? '' : 'text-gray-500'}>
+                  <CeldaQuien
+                    p={f.persona}
+                    nota={
+                      f.vino ? (
+                        <span className={`shrink-0 text-[12px] tabular-nums ${f.tarde ? 'font-semibold text-maiz-700' : 'text-gray-500'}`}>{f.tarde ? `tarde ${f.hora}`.trim() : f.hora}</span>
+                      ) : (
+                        <span className="shrink-0 text-[12px] text-gray-500">no llegó</span>
+                      )
+                    }
+                  />
                   <Celda v={f.ahorro} />
-                  <Celda v={f.prestamos} />
-                  <Celda v={f.intereses} />
-                  <Celda v={f.abono} />
-                  <Celda v={f.cajaChica} />
-                  <Celda v={f.rifa} />
-                  <Celda v={f.multa} />
+                  <td className="num" title={f.multa ? `Multa semanal ${q(f.cuota)} + otras ${q(f.multas)}` : undefined}>
+                    {f.multa ? q(f.multa) : ''}
+                  </td>
+                  <Celda v={f.prestamo.grande} className="sep text-grana-700" />
+                  <Celda v={f.interes.grande} />
+                  <Celda v={f.abono.grande} />
+                  <Celda v={f.prestamo.chica} className="sep text-grana-700" />
+                  <Celda v={f.interes.chica} />
+                  <Celda v={f.abono.chica} />
+                  <Celda v={f.total} fuerte className="sep pr-4 sm:pr-5" />
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="font-bold bg-emerald-50">
-                <td></td>
-                <td>TOTAL ({llegaron} llegaron)</td>
-                <td className="num">{q(tot('ahorro'))}</td>
-                <td className="num">{q(tot('prestamos'))}</td>
-                <td className="num">{q(tot('intereses'))}</td>
-                <td className="num">{q(tot('abono'))}</td>
-                <td className="num">{q(tot('cajaChica'))}</td>
-                <td className="num">{q(tot('rifa'))}</td>
-                <td className="num">{q(tot('multa'))}</td>
+              <tr className="font-bold">
+                <td>TOTAL · {llegaron} llegaron</td>
+                <td className="num">{q(T.ahorro)}</td>
+                <td className="num">{q(T.multa)}</td>
+                <td className="num sep">{q(T.pg)}</td>
+                <td className="num">{q(T.ig)}</td>
+                <td className="num">{q(T.ag)}</td>
+                <td className="num sep">{q(T.pc)}</td>
+                <td className="num">{q(T.ic)}</td>
+                <td className="num">{q(T.ac)}</td>
+                <td className="num sep pr-4 sm:pr-5">{q(T.total)}</td>
               </tr>
             </tfoot>
           </table>
         </div>
-        <p className="mt-3 text-sm">
-          Total recibido: <b>{q(recibido)}</b> · Total prestado: <b>{q(tot('prestamos'))}</b>
+        <p className="border-t border-gray-100 px-4 py-3 text-[13px] text-gray-600 sm:px-5">
+          <b className="font-semibold text-gray-800">Multa</b> = multa semanal ({q(multaSemanal(ajustes))}) + multas del día (llegar tarde desde las {horaMas1(ajustes.horaLimite)}: +{q(ajustes.multas.tarde)}). Los préstamos en rojo son dinero que salió; no
+          suman al total.
         </p>
       </Tarjeta>
+
+      <CobradoPorCobrador d={d} sesionId={sesion.id!} fecha={sesion.fecha} ajustes={ajustes} />
     </>
+  )
+}
+
+/**
+ * Lo que recibió cada cobrador en una reunión: llegadas (ahorro y multa semanal),
+ * pagos de préstamos por caja y multas cobradas. Sirve para cuadrar el dinero de cada quien.
+ */
+function CobradoPorCobrador({ d, sesionId, fecha, ajustes }: { d: Datos; sesionId: number; fecha: string; ajustes: Ajustes }) {
+  const { esAdmin, usuario } = useAdmin()
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const porQuien = new Map<string, { llegadas: number; ahorro: number; multas: number; grande: number; chica: number }>()
+  const de = (n?: string) => {
+    const k = n || 'Sin dato'
+    let x = porQuien.get(k)
+    if (!x) porQuien.set(k, (x = { llegadas: 0, ahorro: 0, multas: 0, grande: 0, chica: 0 }))
+    return x
+  }
+  for (const a of d.asistencias.filter((x) => x.sesionId === sesionId)) {
+    const x = de(a.registradoPor)
+    x.llegadas++
+    x.ahorro += a.ahorro
+    x.multas += a.cajaChica + a.rifa
+  }
+  for (const p of d.pagos.filter((x) => x.sesionId === sesionId || (!x.sesionId && x.fecha === fecha))) {
+    const x = de(p.registradoPor)
+    const caja = cajaDe.get(p.prestamoId) ?? 'chica'
+    x[p.interesACajaChica || caja === 'chica' ? 'chica' : 'grande'] += p.interes
+    x[caja] += p.abono
+  }
+  for (const m of d.multas.filter((x) => x.pagada && x.sesionPagoId === sesionId)) de(m.cobradoPor).multas += m.monto
+  const filas = [...porQuien.entries()]
+    .map(([quien, x]) => ({ quien, ...x, total: redondear(x.ahorro + x.multas + x.grande + x.chica) }))
+    .filter((f) => esAdmin || f.quien === usuario?.nombre)
+    .sort((a, b) => b.total - a.total)
+
+  const pdf = () =>
+    descargarPDF(
+      {
+        archivo: `cobrado-por-cobrador-${fecha}.pdf`,
+        titulo: 'Cobrado por cada cobrador',
+        subtitulo: `Reunión del ${fechaLarga(fecha)}`,
+        bloques: [
+          {
+            columnas: [
+              { t: 'Cobrador' },
+              { t: 'Llegadas', tipo: 'n', ancho: 18 },
+              { t: 'Ahorro', tipo: 'q' },
+              { t: 'Multas', tipo: 'q' },
+              { t: 'Caja Grande', tipo: 'q' },
+              { t: 'Caja Chica', tipo: 'q' },
+              { t: 'Total', tipo: 'q' },
+            ],
+            filas: filas.map((f) => [f.quien, f.llegadas, f.ahorro, f.multas, f.grande, f.chica, f.total]),
+            pie: [
+              'TOTAL',
+              sumar(filas, (f) => f.llegadas),
+              sumar(filas, (f) => f.ahorro),
+              sumar(filas, (f) => f.multas),
+              sumar(filas, (f) => f.grande),
+              sumar(filas, (f) => f.chica),
+              sumar(filas, (f) => f.total),
+            ],
+            nota: 'Caja Grande y Caja Chica = intereses + abonos a préstamos de cada caja.',
+            vacio: 'Nadie ha cobrado en esta reunión',
+          },
+        ],
+        firmas: true,
+      },
+      ajustes,
+    )
+
+  return (
+    <Tarjeta titulo={esAdmin ? 'Cobrado por cada cobrador' : 'Lo que usted cobró en esta reunión'} accion={<Exportar pdf={pdf} />}>
+      {filas.length === 0 ? (
+        <p className="text-[15px] text-gray-600">{esAdmin ? 'Nadie ha cobrado en esta reunión.' : 'Usted no ha cobrado nada en esta reunión.'}</p>
+      ) : (
+        <div className="overflow-x-auto -mx-4 sm:-mx-5">
+          <table className="tabla tabla-fija">
+            <thead>
+              <tr>
+                <th className="pl-4 sm:pl-5">Cobrador</th>
+                <th className="num">Llegadas</th>
+                <th className="num">Ahorro</th>
+                <th className="num">Multas</th>
+                <th className="num">
+                  <InsigniaCaja caja="grande" />
+                </th>
+                <th className="num">
+                  <InsigniaCaja caja="chica" />
+                </th>
+                <th className="num pr-4 sm:pr-5">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((f) => (
+                <tr key={f.quien}>
+                  <td className="pl-4 sm:pl-5 font-semibold">{f.quien}</td>
+                  <td className="num">{f.llegadas}</td>
+                  <td className="num">{q(f.ahorro)}</td>
+                  <td className="num">{q(f.multas)}</td>
+                  <td className="num">{q(f.grande)}</td>
+                  <td className="num">{q(f.chica)}</td>
+                  <td className="num pr-4 sm:pr-5 font-bold">{q(f.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Tarjeta>
   )
 }
 
 // =====================================================================
 // POR MES / CICLO COMPLETO
 // =====================================================================
+type TablaPeriodo = 'ahorro' | 'grande' | 'chica'
+type Movs = 'prestamos' | 'pagos' | 'multas'
+
 function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const navegar = useNavigate()
   const periodos = useMemo(() => periodosDelCiclo(ajustes), [ajustes])
   const [clave, setClave] = useState(() => periodoActual(periodos, hoyISO()).clave)
   const [buscar, setBuscar] = useState('')
+  const [tabla, setTabla] = useState<TablaPeriodo>('ahorro')
+  const [movs, setMovs] = useState<Movs>('prestamos')
   const periodo = periodos.find((p) => p.clave === clave) ?? periodos[0]
   const r = useMemo(() => resumenPeriodo(d, periodo), [d, periodo])
   const t = normalizar(buscar)
+  const caja = tabla === 'chica' ? 'chica' : 'grande'
+  const tieneCaja = (f: (typeof r.filas)[number], c: 'grande' | 'chica') => f.prestadoCaja[c] > 0 || f.interes[c] > 0 || f.abono[c] > 0 || f.debeCaja[c] > 0
   const orden = useOrden(
-    r.filas.filter((f) => !t || String(f.persona.libreta) === t || normalizar(f.persona.nombre).includes(t)),
+    r.filas.filter((f) => coincide(f.persona, t) && (tabla === 'ahorro' || tieneCaja(f, caja))),
     {
       libreta: (f) => f.persona.libreta,
       nombre: (f) => f.persona.nombre,
       asistencias: (f) => f.asistencias,
       ahorro: (f) => f.ahorro,
       acumulado: (f) => f.ahorroAcumulado,
-      caja: (f) => f.cajaChica,
+      cuota: (f) => f.cuota,
       multas: (f) => f.multasPagadas,
       pendientes: (f) => f.multasPendientes,
-      intereses: (f) => f.intereses,
-      abonos: (f) => f.abonos,
-      prestado: (f) => f.prestado,
-      debe: (f) => f.debe,
+      prestado: (f) => f.prestadoCaja[caja],
+      interes: (f) => f.interes[caja],
+      abono: (f) => f.abono[caja],
+      debe: (f) => f.debeCaja[caja],
     },
     'libreta',
   )
   const filas = orden.filas
-  const sumaF = (k: 'ahorro' | 'ahorroAcumulado' | 'cajaChica' | 'rifa' | 'multasPagadas' | 'multasPendientes' | 'intereses' | 'abonos' | 'prestado' | 'debe') =>
-    sumar(r.filas, (f) => f[k])
+  const S = (f: (x: (typeof r.filas)[number]) => number) => sumar(r.filas, f)
   const esCiclo = periodo.clave === 'ciclo'
   const al = fechaCorta(periodo.hasta)
+  const cuotas = redondear(r.totales.cajaChica + r.totales.rifa)
+  const multasCobradas = redondear(cuotas + r.totales.multasPagadas)
+  const conCaja = { grande: r.filas.filter((f) => tieneCaja(f, 'grande')).length, chica: r.filas.filter((f) => tieneCaja(f, 'chica')).length }
 
   const pdf = () =>
     descargarPDF(
@@ -261,63 +584,67 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         horizontal: true,
         resumen: [
           { etiqueta: 'Ahorro del periodo', valor: q(r.totales.ahorro) },
-          { etiqueta: 'Caja chica + rifa', valor: q(r.totales.cajaChica + r.totales.rifa) },
-          { etiqueta: 'Multas cobradas', valor: q(r.totales.multasPagadas) },
-          { etiqueta: 'Intereses (chica / grande)', valor: `${q(r.totales.interesesChica)} / ${q(r.totales.interesesGrande)}` },
+          { etiqueta: 'Multas cobradas (incluye semanal)', valor: q(multasCobradas) },
+          { etiqueta: 'Caja Grande: interés / abono', valor: `${q(r.totales.interesesGrande)} / ${q(r.totales.abonosGrande)}` },
+          { etiqueta: 'Caja Chica: interés / abono', valor: `${q(r.totales.interesesChica)} / ${q(r.totales.abonosChica)}` },
           { etiqueta: 'Total recibido', valor: q(r.totales.recibido), destacado: true },
           { etiqueta: `Ahorro acumulado al ${al}`, valor: q(r.acumulado.ahorro), destacado: true },
-          { etiqueta: `Caja chica + rifa acumulada`, valor: q(r.acumulado.cajaChica + r.acumulado.rifa) },
-          { etiqueta: 'Multas acumuladas', valor: q(r.acumulado.multas) },
-          { etiqueta: 'Intereses acumulados', valor: q(r.acumulado.interesesChica + r.acumulado.interesesGrande) },
-          { etiqueta: `Préstamos por cobrar al ${al}`, valor: q(r.acumulado.porCobrar) },
+          { etiqueta: 'Prestado Caja Grande', valor: q(r.totales.prestadoGrande) },
+          { etiqueta: 'Prestado Caja Chica', valor: q(r.totales.prestadoChica) },
+          { etiqueta: `Por cobrar Caja Grande al ${al}`, valor: q(r.acumulado.porCobrarGrande) },
+          { etiqueta: `Por cobrar Caja Chica al ${al}`, valor: q(r.acumulado.porCobrarChica) },
         ],
         bloques: [
           {
             titulo: 'Detalle por ahorrador',
+            grupos: [{ t: '', n: 8 }, { t: 'Caja Grande', n: 3 }, { t: 'Caja Chica', n: 3 }],
             columnas: [
-              { t: 'No', tipo: 'n', ancho: 10 },
+              { t: 'No', tipo: 'n', ancho: 9 },
               { t: 'Nombres' },
-              { t: 'Asist.', tipo: 'n', ancho: 12 },
+              { t: 'Asist.', tipo: 'n', ancho: 11 },
               { t: 'Ahorro', tipo: 'q' },
-              { t: `Acumulado al ${al}`, tipo: 'q' },
-              { t: 'Caja chica', tipo: 'q' },
-              { t: 'Rifa', tipo: 'q' },
-              { t: 'Multas pagadas', tipo: 'q' },
-              { t: 'Multas pend.', tipo: 'q' },
-              { t: 'Intereses', tipo: 'q' },
-              { t: 'Abonos', tipo: 'q' },
-              { t: 'Prestado', tipo: 'q' },
+              { t: `Acum. al ${al}`, tipo: 'q' },
+              { t: 'Multa sem.', tipo: 'q' },
+              { t: 'Multas', tipo: 'q' },
+              { t: 'Mult. pend.', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
+              { t: 'Debe', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
               { t: 'Debe', tipo: 'q' },
             ],
-            filas: filas.map((f) => [
+            filas: r.filas.map((f) => [
               f.persona.libreta,
               f.persona.nombre + (f.persona.activo ? '' : ' (retirado)'),
               f.asistencias,
               f.ahorro,
               f.ahorroAcumulado,
-              f.cajaChica,
-              f.rifa,
+              f.cuota,
               f.multasPagadas,
               f.multasPendientes,
-              f.intereses,
-              f.abonos,
-              f.prestado,
-              f.debe,
+              f.interes.grande,
+              f.abono.grande,
+              f.debeCaja.grande,
+              f.interes.chica,
+              f.abono.chica,
+              f.debeCaja.chica,
             ]),
             pie: [
               '',
               'TOTAL',
-              sumar(r.filas, (f) => f.asistencias),
-              sumaF('ahorro'),
-              sumaF('ahorroAcumulado'),
-              sumaF('cajaChica'),
-              sumaF('rifa'),
-              sumaF('multasPagadas'),
-              sumaF('multasPendientes'),
-              sumaF('intereses'),
-              sumaF('abonos'),
-              sumaF('prestado'),
-              sumaF('debe'),
+              S((f) => f.asistencias),
+              S((f) => f.ahorro),
+              S((f) => f.ahorroAcumulado),
+              S((f) => f.cuota),
+              S((f) => f.multasPagadas),
+              S((f) => f.multasPendientes),
+              S((f) => f.interes.grande),
+              S((f) => f.abono.grande),
+              S((f) => f.debeCaja.grande),
+              S((f) => f.interes.chica),
+              S((f) => f.abono.chica),
+              S((f) => f.debeCaja.chica),
             ],
           },
           {
@@ -326,7 +653,7 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               { t: 'Fecha', ancho: 20 },
               { t: 'No', tipo: 'n', ancho: 10 },
               { t: 'Nombre' },
-              { t: 'Caja' },
+              { t: 'Caja', ancho: 24 },
               { t: 'Monto', tipo: 'q' },
               { t: 'Interés', tipo: 'n' },
               { t: 'Plazo', tipo: 'n' },
@@ -342,7 +669,7 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               { t: 'Fecha', ancho: 20 },
               { t: 'No', tipo: 'n', ancho: 10 },
               { t: 'Nombre' },
-              { t: 'Caja' },
+              { t: 'Caja', ancho: 24 },
               { t: 'Interés', tipo: 'q' },
               { t: 'Abono', tipo: 'q' },
               { t: 'Queda debiendo', tipo: 'q' },
@@ -364,6 +691,7 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             ],
             filas: r.detalleMultas.map((m) => [fechaCorta(m.fecha), m.libreta, m.nombre, m.descripcion, m.monto, m.estado]),
             pie: ['', '', 'TOTAL', '', sumar(r.detalleMultas, (m) => m.monto), ''],
+            nota: `Sin contar la multa semanal (${q(cuotas)} en el periodo), que va en el detalle por ahorrador.`,
             vacio: 'Sin multas en este periodo',
           },
         ],
@@ -380,21 +708,22 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           { Concepto: 'Periodo', Monto: periodo.nombre },
           { Concepto: 'Reuniones', Monto: r.reuniones.length },
           { Concepto: 'Ahorro del periodo', Monto: r.totales.ahorro },
-          { Concepto: 'Caja chica del periodo', Monto: r.totales.cajaChica },
-          { Concepto: 'Rifa del periodo', Monto: r.totales.rifa },
-          { Concepto: 'Multas cobradas', Monto: r.totales.multasPagadas },
-          { Concepto: 'Intereses caja chica', Monto: r.totales.interesesChica },
-          { Concepto: 'Intereses caja grande', Monto: r.totales.interesesGrande },
-          { Concepto: 'Abonos a préstamos', Monto: r.totales.abonos },
+          { Concepto: 'Multa semanal del periodo', Monto: cuotas },
+          { Concepto: 'Otras multas cobradas', Monto: r.totales.multasPagadas },
+          { Concepto: 'Intereses Caja Grande', Monto: r.totales.interesesGrande },
+          { Concepto: 'Abonos Caja Grande', Monto: r.totales.abonosGrande },
+          { Concepto: 'Intereses Caja Chica', Monto: r.totales.interesesChica },
+          { Concepto: 'Abonos Caja Chica', Monto: r.totales.abonosChica },
           { Concepto: 'TOTAL RECIBIDO', Monto: r.totales.recibido },
-          { Concepto: 'Préstamos entregados', Monto: r.totales.prestado },
+          { Concepto: 'Prestado Caja Grande', Monto: r.totales.prestadoGrande },
+          { Concepto: 'Prestado Caja Chica', Monto: r.totales.prestadoChica },
           { Concepto: `Ahorro acumulado al ${al}`, Monto: r.acumulado.ahorro },
-          { Concepto: 'Caja chica acumulada', Monto: r.acumulado.cajaChica },
-          { Concepto: 'Rifa acumulada', Monto: r.acumulado.rifa },
-          { Concepto: 'Multas acumuladas', Monto: r.acumulado.multas },
-          { Concepto: 'Intereses caja chica acumulados', Monto: r.acumulado.interesesChica },
-          { Concepto: 'Intereses caja grande acumulados', Monto: r.acumulado.interesesGrande },
-          { Concepto: `Préstamos por cobrar al ${al}`, Monto: r.acumulado.porCobrar },
+          { Concepto: 'Multa semanal acumulada', Monto: redondear(r.acumulado.cajaChica + r.acumulado.rifa) },
+          { Concepto: 'Otras multas acumuladas', Monto: r.acumulado.multas },
+          { Concepto: 'Intereses Caja Grande acumulados', Monto: r.acumulado.interesesGrande },
+          { Concepto: 'Intereses Caja Chica acumulados', Monto: r.acumulado.interesesChica },
+          { Concepto: `Por cobrar Caja Grande al ${al}`, Monto: r.acumulado.porCobrarGrande },
+          { Concepto: `Por cobrar Caja Chica al ${al}`, Monto: r.acumulado.porCobrarChica },
         ],
       },
       {
@@ -406,14 +735,17 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           Asistencias: f.asistencias,
           Ahorro: f.ahorro,
           [`Acumulado al ${al}`]: f.ahorroAcumulado,
-          'Caja chica': f.cajaChica,
-          Rifa: f.rifa,
+          'Multa semanal': f.cuota,
           'Multas pagadas': f.multasPagadas,
           'Multas pendientes': f.multasPendientes,
-          Intereses: f.intereses,
-          Abonos: f.abonos,
-          Prestado: f.prestado,
-          Debe: f.debe,
+          'Prestado Caja Grande': f.prestadoCaja.grande,
+          'Interés Caja Grande': f.interes.grande,
+          'Abono Caja Grande': f.abono.grande,
+          'Debe Caja Grande': f.debeCaja.grande,
+          'Prestado Caja Chica': f.prestadoCaja.chica,
+          'Interés Caja Chica': f.interes.chica,
+          'Abono Caja Chica': f.abono.chica,
+          'Debe Caja Chica': f.debeCaja.chica,
         })),
       },
       {
@@ -430,189 +762,264 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
       },
     ])
 
+  const cajaDeTexto = (c: string) => (c === 'Caja Grande' ? 'grande' : 'chica') as 'grande' | 'chica'
+
   return (
     <>
       <div className="no-imprimir flex flex-wrap items-center gap-3">
-        <Selector value={clave} onChange={(e) => setClave(e.target.value)} className="!w-auto">
+        <Selector value={clave} onChange={(e) => setClave(e.target.value)} className="!w-auto" aria-label="Periodo">
           {periodos.map((p) => (
             <option key={p.clave} value={p.clave}>
               {p.nombre}
             </option>
           ))}
         </Selector>
+        <span className="text-[15px] text-gray-600">
+          Del {fechaCorta(periodo.desde)} al {fechaCorta(periodo.hasta)} · {r.reuniones.length} reuniones
+        </span>
         <div className="flex-1" />
         <Exportar pdf={pdf} excel={excel} />
       </div>
 
-      <Tarjeta titulo={`${esCiclo ? 'Ciclo completo' : periodo.nombre} · lo que entró`}>
-        <p className="text-sm text-gray-500 -mt-2 mb-3">
-          Del {fechaCorta(periodo.desde)} al {fechaCorta(periodo.hasta)} · {r.reuniones.length} reuniones
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <Dato etiqueta="Ahorro" valor={q(r.totales.ahorro)} fuerte />
-          <Dato etiqueta="Caja chica" valor={q(r.totales.cajaChica)} />
-          <Dato etiqueta="Rifa" valor={q(r.totales.rifa)} />
-          <Dato etiqueta="Multas cobradas" valor={q(r.totales.multasPagadas)} />
-          <Dato etiqueta="Abonos a préstamos" valor={q(r.totales.abonos)} />
-          <Dato etiqueta="Intereses caja chica" valor={q(r.totales.interesesChica)} />
-          <Dato etiqueta="Intereses caja grande" valor={q(r.totales.interesesGrande)} />
-          <Dato etiqueta="Préstamos entregados" valor={q(r.totales.prestado)} color="text-amber-700" />
-          <Dato etiqueta="Multas pendientes" valor={q(r.totales.multasPendientes)} color="text-red-700" />
-          <Dato etiqueta="Total recibido" valor={q(r.totales.recibido)} fuerte color="text-emerald-700" />
+      <Cifras
+        items={[
+          { etiqueta: esCiclo ? 'Ahorro del ciclo' : 'Ahorro del mes', valor: q(r.totales.ahorro) },
+          {
+            etiqueta: 'Multas cobradas',
+            valor: q(multasCobradas),
+            detalle: r.totales.multasPendientes ? <span className="text-grana-700">{q(r.totales.multasPendientes)} sin pagar</span> : `Semanal ${q(cuotas)} · otras ${q(r.totales.multasPagadas)}`,
+          },
+          { etiqueta: 'Total recibido', valor: q(r.totales.recibido), color: 'text-anil-700' },
+          { etiqueta: `Ahorro acumulado al ${al}`, valor: q(r.acumulado.ahorro) },
+        ]}
+      />
+      <PanelesCaja
+        grande={[
+          { etiqueta: 'Prestado', valor: r.totales.prestadoGrande, tono: 'sale' },
+          { etiqueta: 'Intereses', valor: r.totales.interesesGrande },
+          { etiqueta: 'Abonos', valor: r.totales.abonosGrande },
+          { etiqueta: "Por cobrar", valor: r.acumulado.porCobrarGrande, tono: "debe", detalle: `al ${al}` },
+        ]}
+        chica={[
+          { etiqueta: 'Prestado', valor: r.totales.prestadoChica, tono: 'sale' },
+          { etiqueta: 'Intereses', valor: r.totales.interesesChica },
+          { etiqueta: 'Abonos', valor: r.totales.abonosChica },
+          { etiqueta: "Por cobrar", valor: r.acumulado.porCobrarChica, tono: "debe", detalle: `al ${al}` },
+        ]}
+      />
+
+      <Tarjeta className="!p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-5">
+          <h3 className="mr-auto text-[17px] font-semibold text-gray-900">Detalle por ahorrador</h3>
+          <Segmentado
+            valor={tabla}
+            onCambio={setTabla}
+            opciones={[
+              { v: 'ahorro', t: 'Ahorro y multas' },
+              { v: 'grande', t: 'Caja Grande', n: conCaja.grande },
+              { v: 'chica', t: 'Caja Chica', n: conCaja.chica },
+            ]}
+          />
+          <Buscador valor={buscar} onCambio={setBuscar} />
         </div>
-      </Tarjeta>
-
-      <Tarjeta titulo={`Acumulado al ${al}`}>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <Dato etiqueta="Ahorro acumulado" valor={q(r.acumulado.ahorro)} fuerte color="text-emerald-700" />
-          <Dato etiqueta="Caja chica + rifa" valor={q(r.acumulado.cajaChica + r.acumulado.rifa)} fuerte />
-          <Dato etiqueta="Multas" valor={q(r.acumulado.multas)} fuerte />
-          <Dato etiqueta="Intereses (chica + grande)" valor={q(r.acumulado.interesesChica + r.acumulado.interesesGrande)} fuerte />
-          <Dato etiqueta="Préstamos por cobrar" valor={q(r.acumulado.porCobrar)} color="text-amber-700" />
-        </div>
-      </Tarjeta>
-
-      <Tarjeta titulo="Detalle por ahorrador" accion={<Entrada value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar…" className="!w-44 !py-1.5" />}>
-        <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="tabla">
-            <thead>
-              <tr>
-                <ThOrden orden={orden} campo="libreta">No</ThOrden>
-                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
-                <ThOrden orden={orden} campo="asistencias" num>Asist.</ThOrden>
-                <ThOrden orden={orden} campo="ahorro" num>Ahorro</ThOrden>
-                <ThOrden orden={orden} campo="acumulado" num>Acumulado</ThOrden>
-                <ThOrden orden={orden} campo="caja" num>Caja chica</ThOrden>
-                <ThOrden orden={orden} campo="multas" num>Multas</ThOrden>
-                <ThOrden orden={orden} campo="pendientes" num>Mult. pend.</ThOrden>
-                <ThOrden orden={orden} campo="intereses" num>Intereses</ThOrden>
-                <ThOrden orden={orden} campo="abonos" num>Abonos</ThOrden>
-                <ThOrden orden={orden} campo="prestado" num>Prestado</ThOrden>
-                <ThOrden orden={orden} campo="debe" num>Debe</ThOrden>
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((f) => (
-                <tr key={f.persona.libreta} onClick={() => navegar(`/libreta/${f.persona.libreta}`)} className={`cursor-pointer ${f.persona.activo ? '' : 'text-gray-400'}`}>
-                  <td className="text-center font-semibold">{f.persona.libreta}</td>
-                  <td className="whitespace-nowrap">{f.persona.nombre}</td>
-                  <td className="num">{f.asistencias || ''}</td>
-                  <Celda v={f.ahorro} />
-                  <Celda v={f.ahorroAcumulado} fuerte />
-                  <Celda v={f.cajaChica} />
-                  <Celda v={f.multasPagadas} />
-                  <td className="num text-red-700">{f.multasPendientes ? q(f.multasPendientes) : ''}</td>
-                  <Celda v={f.intereses} />
-                  <Celda v={f.abonos} />
-                  <Celda v={f.prestado} />
-                  <td className="num text-amber-700">{f.debe ? q(f.debe) : ''}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="font-bold bg-emerald-50">
-                <td></td>
-                <td>TOTAL</td>
-                <td className="num">{sumar(r.filas, (f) => f.asistencias)}</td>
-                <td className="num">{q(sumaF('ahorro'))}</td>
-                <td className="num">{q(sumaF('ahorroAcumulado'))}</td>
-                <td className="num">{q(sumaF('cajaChica'))}</td>
-                <td className="num">{q(sumaF('multasPagadas'))}</td>
-                <td className="num">{q(sumaF('multasPendientes'))}</td>
-                <td className="num">{q(sumaF('intereses'))}</td>
-                <td className="num">{q(sumaF('abonos'))}</td>
-                <td className="num">{q(sumaF('prestado'))}</td>
-                <td className="num">{q(sumaF('debe'))}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Tarjeta>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Tarjeta titulo="Préstamos entregados">
-          {r.detallePrestamos.length === 0 ? (
-            <p className="text-sm text-gray-500">Ninguno en este periodo.</p>
-          ) : (
-            <table className="tabla">
-              <tbody>
-                {r.detallePrestamos.map((p, i) => (
-                  <tr key={i}>
-                    <td>{fechaCorta(p.fecha)}</td>
-                    <td>
-                      <b>{p.libreta}</b> {p.nombre}
-                      <span className="block text-xs text-gray-500">
-                        {p.caja} · {p.tasa}% · {p.plazo} meses {p.nota && `· ${p.nota}`}
-                      </span>
-                    </td>
-                    <td className="num font-semibold">{q(p.monto)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Tarjeta>
-        <Tarjeta titulo="Multas">
-          {r.detalleMultas.length === 0 ? (
-            <p className="text-sm text-gray-500">Sin multas en este periodo.</p>
-          ) : (
-            <div className="max-h-80 overflow-y-auto">
-              <table className="tabla">
-                <tbody>
-                  {r.detalleMultas.map((m, i) => (
-                    <tr key={i}>
-                      <td>{fechaCorta(m.fecha)}</td>
-                      <td>
-                        <b>{m.libreta}</b> {m.nombre}
-                        <span className="block text-xs text-gray-500">
-                          {m.descripcion} · {m.estado}
-                        </span>
-                      </td>
-                      <td className="num">{q(m.monto)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Tarjeta>
-      </div>
-
-      <Tarjeta titulo="Pagos de préstamos">
-        {r.detallePagos.length === 0 ? (
-          <p className="text-sm text-gray-500">Sin pagos en este periodo.</p>
-        ) : (
-          <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="tabla">
+        <div className="overflow-x-auto">
+          {tabla === 'ahorro' ? (
+            <table className="tabla tabla-fija">
               <thead>
                 <tr>
-                  <th>Fecha</th>
-                  <th>Ahorrador</th>
-                  <th>Caja</th>
-                  <th className="num">Interés</th>
-                  <th className="num">Abono</th>
-                  <th className="num">Queda debiendo</th>
+                  <ThQuien orden={orden} />
+                  <ThOrden orden={orden} campo="asistencias" num>
+                    Asistió
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="ahorro" num>
+                    Ahorro
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="acumulado" num>
+                    Acumulado
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="cuota" num className="sep">
+                    Multa semanal
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="multas" num>
+                    Otras multas
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="pendientes" num className="pr-4 sm:pr-5">
+                    Sin pagar
+                  </ThOrden>
                 </tr>
               </thead>
               <tbody>
-                {r.detallePagos.map((p, i) => (
-                  <tr key={i}>
-                    <td>{fechaCorta(p.fecha)}</td>
-                    <td>
-                      <b>{p.libreta}</b> {p.nombre} {p.nota && <span className="text-xs text-gray-500">({p.nota})</span>}
-                    </td>
-                    <td>{p.caja}</td>
-                    <Celda v={p.interes} />
-                    <Celda v={p.abono} />
-                    <td className="num">{q(p.saldo)}</td>
+                {filas.length === 0 && <SinResultados columnas={7} />}
+                {filas.map((f) => (
+                  <tr key={f.persona.libreta} onClick={() => navegar(`/libreta/${f.persona.libreta}`)} className={`cursor-pointer ${f.persona.activo ? '' : 'text-gray-500'}`}>
+                    <CeldaQuien p={f.persona} nota={!f.persona.activo && <span className="shrink-0 text-[12px]">retirado</span>} />
+                    <td className="num">{f.asistencias || ''}</td>
+                    <Celda v={f.ahorro} />
+                    <Celda v={f.ahorroAcumulado} fuerte />
+                    <Celda v={f.cuota} className="sep" />
+                    <Celda v={f.multasPagadas} />
+                    <td className="num pr-4 sm:pr-5 text-grana-700">{f.multasPendientes ? q(f.multasPendientes) : ''}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="font-bold">
+                  <td>TOTAL</td>
+                  <td className="num">{S((f) => f.asistencias)}</td>
+                  <td className="num">{q(S((f) => f.ahorro))}</td>
+                  <td className="num">{q(S((f) => f.ahorroAcumulado))}</td>
+                  <td className="num sep">{q(S((f) => f.cuota))}</td>
+                  <td className="num">{q(S((f) => f.multasPagadas))}</td>
+                  <td className="num pr-4 sm:pr-5">{q(S((f) => f.multasPendientes))}</td>
+                </tr>
+              </tfoot>
             </table>
-          </div>
-        )}
+          ) : (
+            <table className="tabla tabla-fija">
+              <thead>
+                <tr>
+                  <ThQuien orden={orden} />
+                  <ThOrden orden={orden} campo="prestado" num>
+                    Prestado
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="interes" num>
+                    Intereses
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="abono" num>
+                    Abonos
+                  </ThOrden>
+                  <ThOrden orden={orden} campo="debe" num className="pr-4 sm:pr-5">
+                    Debe al {al}
+                  </ThOrden>
+                </tr>
+              </thead>
+              <tbody>
+                {filas.length === 0 && <SinResultados columnas={5} texto={t ? undefined : `Nadie tiene movimientos en ${caja === 'grande' ? 'Caja Grande' : 'Caja Chica'} en este periodo.`} />}
+                {filas.map((f) => (
+                  <tr key={f.persona.libreta} onClick={() => navegar(`/libreta/${f.persona.libreta}`)} className={`cursor-pointer ${f.persona.activo ? '' : 'text-gray-500'}`}>
+                    <CeldaQuien p={f.persona} />
+                    <Celda v={f.prestadoCaja[caja]} className="text-grana-700" />
+                    <Celda v={f.interes[caja]} />
+                    <Celda v={f.abono[caja]} />
+                    <td className="num pr-4 sm:pr-5 font-semibold text-maiz-700">{f.debeCaja[caja] ? q(f.debeCaja[caja]) : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-bold">
+                  <td>
+                    <span className="inline-flex items-center gap-2">
+                      TOTAL <InsigniaCaja caja={caja} />
+                    </span>
+                  </td>
+                  <td className="num">{q(S((f) => f.prestadoCaja[caja]))}</td>
+                  <td className="num">{q(S((f) => f.interes[caja]))}</td>
+                  <td className="num">{q(S((f) => f.abono[caja]))}</td>
+                  <td className="num pr-4 sm:pr-5">{q(S((f) => f.debeCaja[caja]))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </div>
+      </Tarjeta>
+
+      {/* Movimientos del periodo: uno a la vez para no saturar */}
+      <Tarjeta className="!p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-5">
+          <h3 className="mr-auto text-[17px] font-semibold text-gray-900">Movimientos del periodo</h3>
+          <Segmentado
+            valor={movs}
+            onCambio={setMovs}
+            opciones={[
+              { v: 'prestamos', t: 'Préstamos', n: r.detallePrestamos.length },
+              { v: 'pagos', t: 'Pagos', n: r.detallePagos.length },
+              { v: 'multas', t: 'Multas', n: r.detalleMultas.length },
+            ]}
+          />
+        </div>
+        <div className="max-h-[30rem] overflow-y-auto border-t border-gray-100">
+          {movs === 'prestamos' &&
+            (r.detallePrestamos.length === 0 ? (
+              <p className="px-5 py-8 text-center text-[15px] text-gray-500">No se entregaron préstamos en este periodo.</p>
+            ) : (
+              <ul className="divide-y divide-gray-100">
+                {r.detallePrestamos.map((p, i) => (
+                  <Movimiento key={i} fecha={p.fecha} libreta={p.libreta} nombre={p.nombre} caja={cajaDeTexto(p.caja)} detalle={`${p.tasa}% mensual · ${p.plazo} meses${p.nota ? ` · ${p.nota}` : ''}`} valor={<span className="text-grana-700">− {q(p.monto)}</span>} />
+                ))}
+              </ul>
+            ))}
+          {movs === 'pagos' &&
+            (r.detallePagos.length === 0 ? (
+              <p className="px-5 py-8 text-center text-[15px] text-gray-500">Sin pagos de préstamos en este periodo.</p>
+            ) : (
+              <ul className="divide-y divide-gray-100">
+                {r.detallePagos.map((p, i) => (
+                  <Movimiento
+                    key={i}
+                    fecha={p.fecha}
+                    libreta={p.libreta}
+                    nombre={p.nombre}
+                    caja={cajaDeTexto(p.caja)}
+                    detalle={
+                      <>
+                        {p.interes > 0 && (
+                          <span className={p.doble ? 'font-semibold text-grana-700' : ''}>
+                            Interés {q(p.interes)}
+                            {p.doble ? ' (doble)' : ''}
+                          </span>
+                        )}
+                        {p.interes > 0 && p.abono > 0 && ' · '}
+                        {p.abono > 0 && <span>Abono {q(p.abono)}</span>}
+                        <span className="text-gray-500"> · queda {q(p.saldo)}</span>
+                      </>
+                    }
+                    valor={`+ ${q(p.interes + p.abono)}`}
+                  />
+                ))}
+              </ul>
+            ))}
+          {movs === 'multas' &&
+            (r.detalleMultas.length === 0 ? (
+              <p className="px-5 py-8 text-center text-[15px] text-gray-500">Sin multas en este periodo.</p>
+            ) : (
+              <ul className="divide-y divide-gray-100">
+                {r.detalleMultas.map((m, i) => (
+                  <Movimiento
+                    key={i}
+                    fecha={m.fecha}
+                    libreta={m.libreta}
+                    nombre={m.nombre}
+                    detalle={
+                      <>
+                        {m.descripcion} · <span className={m.estado === 'Pendiente' ? 'font-semibold text-grana-700' : ''}>{m.estado}</span>
+                      </>
+                    }
+                    valor={q(m.monto)}
+                  />
+                ))}
+              </ul>
+            ))}
+        </div>
       </Tarjeta>
     </>
+  )
+}
+
+/** Un renglón de movimiento: fecha, quién, de qué caja y cuánto */
+function Movimiento({ fecha, libreta, nombre, caja, detalle, valor }: { fecha: string; libreta: number; nombre: string; caja?: 'grande' | 'chica'; detalle: ReactNode; valor: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-3 sm:px-5">
+      <span className="w-14 shrink-0 text-[13px] leading-tight text-gray-500">{fechaMedia(fecha).slice(4)}</span>
+      <span className="grid h-7 min-w-7 shrink-0 place-items-center rounded-sm bg-gray-100 px-1 text-[13px] font-semibold tabular-nums text-gray-700">{libreta}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-[15px] text-gray-900">{nombre}</span>
+          {caja && <InsigniaCaja caja={caja} corta />}
+        </span>
+        <span className="block truncate text-[13px] text-gray-600">{detalle}</span>
+      </span>
+      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-gray-900">{valor}</span>
+    </li>
   )
 }
 
@@ -621,28 +1028,43 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
 // =====================================================================
 function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const r = calcularCierre(d, ajustes)
+  const [buscar, setBuscar] = useState('')
+  const [detalle, setDetalle] = useState<{ titulo: string; cuerpo: ReactNode } | null>(null)
+  const t = normalizar(buscar)
+  const lista = r.filas.filter((f) => f.persona.activo || f.ahorro > 0)
   const orden = useOrden(
-    r.filas.filter((f) => f.persona.activo || f.ahorro > 0),
+    lista.filter((f) => coincide(f.persona, t)),
     {
       libreta: (f) => f.persona.libreta,
       nombre: (f) => f.persona.nombre,
       ahorro: (f) => f.ahorro,
       reparto: (f) => f.parteReparto,
       grande: (f) => f.interesesGrande,
-      debe: (f) => f.debePrestamos,
-      multas: (f) => f.multasPendientes,
+      descuentos: (f) => f.debePrestamos + f.multasPendientes,
       total: (f) => f.totalEntregar,
     },
     'libreta',
   )
   const filas = orden.filas
-  const cambiar = (k: keyof Ajustes['reparto'], v: boolean) => db.ajustes.put({ ...ajustes, reparto: { ...ajustes.reparto, [k]: v } })
-  const s = (k: 'ahorro' | 'parteReparto' | 'interesesGrande' | 'debePrestamos' | 'multasPendientes' | 'totalEntregar') => sumar(filas, (f) => f[k])
+  const { esAdmin } = useAdmin()
+  const [toast, mostrar] = useToast()
+  const cambiar = async (ks: (keyof Ajustes['reparto'])[], v: boolean) => {
+    if (!esAdmin) return
+    try {
+      await db.ajustes.put({ ...ajustes, reparto: { ...ajustes.reparto, ...Object.fromEntries(ks.map((k) => [k, v])) } })
+      mostrar('Reparto actualizado')
+    } catch (e) {
+      mostrar(`No se pudo guardar el cambio: ${(e as Error).message || 'error desconocido'}`)
+    }
+  }
+  const s = (k: 'ahorro' | 'parteReparto' | 'interesesGrande' | 'debePrestamos' | 'debeGrande' | 'debeChica' | 'multasPendientes' | 'totalEntregar') => sumar(lista, (f) => f[k])
   const multasPagadas = (l: number) =>
     sumar(
       d.multas.filter((m) => m.libreta === l && m.pagada),
       (m) => m.monto,
     )
+  const semanalEnReparto = ajustes.reparto.incluirCuotasCaja || ajustes.reparto.incluirRifa
+  const fondoSemanal = redondear(r.fondo.cuotas + r.fondo.rifa)
 
   const pdf = () =>
     descargarPDF(
@@ -652,13 +1074,13 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         subtitulo: `Ciclo del ${fechaCorta(ajustes.fechaInicio)} al ${fechaCorta(ajustes.fechaCierre)} · calculado el ${fechaCorta(hoyISO())}`,
         horizontal: true,
         resumen: [
-          { etiqueta: 'Intereses caja chica', valor: q(r.fondo.intereses) },
-          ...(ajustes.reparto.incluirCuotasCaja ? [{ etiqueta: 'Caja chica (Q4 semanal)', valor: q(r.fondo.cuotas) }] : []),
-          ...(ajustes.reparto.incluirRifa ? [{ etiqueta: 'Rifa', valor: q(r.fondo.rifa) }] : []),
-          ...(ajustes.reparto.incluirMultas ? [{ etiqueta: 'Multas cobradas', valor: q(r.fondo.multas) }] : []),
+          { etiqueta: 'Intereses Caja Chica', valor: q(r.fondo.intereses) },
+          ...(semanalEnReparto ? [{ etiqueta: `Multa semanal (${q(multaSemanal(ajustes))})`, valor: q(fondoSemanal) }] : []),
+          ...(ajustes.reparto.incluirMultas ? [{ etiqueta: 'Otras multas cobradas', valor: q(r.fondo.multas) }] : []),
           { etiqueta: 'Total a repartir', valor: q(r.fondo.total), destacado: true },
           { etiqueta: 'Entre', valor: `${r.elegibles} integrantes` },
           { etiqueta: 'Le toca a cada uno', valor: q(r.parte), destacado: true },
+          ...(r.sobrante > 0 ? [{ etiqueta: 'Sobrante por redondeo (queda en caja)', valor: q(r.sobrante) }] : []),
           { etiqueta: 'Total ahorrado', valor: q(s('ahorro')) },
           { etiqueta: 'TOTAL A ENTREGAR', valor: q(s('totalEntregar')), destacado: true },
         ],
@@ -669,12 +1091,13 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               { t: 'Nombres' },
               { t: 'Total ahorrado', tipo: 'q' },
               { t: '+ Reparto', tipo: 'q' },
-              { t: '+ Intereses c. grande', tipo: 'q' },
-              { t: '- Debe préstamos', tipo: 'q' },
+              { t: '+ Intereses C. Grande', tipo: 'q' },
+              { t: '- Debe C. Grande', tipo: 'q' },
+              { t: '- Debe C. Chica', tipo: 'q' },
               { t: '- Multas pend.', tipo: 'q' },
               { t: 'TOTAL A ENTREGAR', tipo: 'q' },
               { t: 'Multas canceladas', tipo: 'q' },
-              { t: 'Firma de recibido', ancho: 38 },
+              { t: 'Firma de recibido', ancho: 34 },
             ],
             filas: filas.map((f) => [
               f.persona.libreta,
@@ -682,7 +1105,8 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               f.ahorro,
               f.parteReparto,
               f.interesesGrande,
-              f.debePrestamos,
+              f.debeGrande,
+              f.debeChica,
               f.multasPendientes,
               f.totalEntregar,
               multasPagadas(f.persona.libreta),
@@ -694,16 +1118,17 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               s('ahorro'),
               s('parteReparto'),
               s('interesesGrande'),
-              s('debePrestamos'),
+              s('debeGrande'),
+              s('debeChica'),
               s('multasPendientes'),
               s('totalEntregar'),
-              sumar(filas, (f) => multasPagadas(f.persona.libreta)),
+              sumar(lista, (f) => multasPagadas(f.persona.libreta)),
               '',
             ],
           },
         ],
         notas: [
-          'Reglas: los intereses de caja chica se reparten en partes iguales entre los integrantes; los intereses de caja grande se devuelven a quien los pagó; quien se retira a medio año recibe solo lo ahorrado; a lo que se entrega se le descuenta lo que se deba.',
+          'Reglas: los intereses de Caja Chica se reparten en partes iguales entre los integrantes; los intereses de Caja Grande se devuelven a quien los pagó; quien se retira a medio año recibe solo lo ahorrado; a lo que se entrega se le descuenta lo que se deba en cada caja.',
           r.sobrante > 0 ? `Sobran ${q(r.sobrante)} por redondeo de centavos (quedan en caja).` : '',
         ].filter(Boolean),
         firmas: true,
@@ -721,9 +1146,10 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             Nombres: f.persona.nombre,
             Estado: f.persona.activo ? 'Activo' : 'Retirado',
             'Total ahorrado': f.ahorro,
-            'Reparto caja chica': f.parteReparto,
-            'Intereses caja grande (propios)': f.interesesGrande,
-            'Debe préstamos': -f.debePrestamos,
+            'Reparto Caja Chica': f.parteReparto,
+            'Intereses Caja Grande (propios)': f.interesesGrande,
+            'Debe Caja Grande': -f.debeGrande,
+            'Debe Caja Chica': -f.debeChica,
             'Multas pendientes': -f.multasPendientes,
             'TOTAL A ENTREGAR': f.totalEntregar,
             'Multas canceladas': multasPagadas(f.persona.libreta),
@@ -733,22 +1159,22 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             Nombres: 'TOTAL',
             Estado: null,
             'Total ahorrado': s('ahorro'),
-            'Reparto caja chica': s('parteReparto'),
-            'Intereses caja grande (propios)': s('interesesGrande'),
-            'Debe préstamos': -s('debePrestamos'),
+            'Reparto Caja Chica': s('parteReparto'),
+            'Intereses Caja Grande (propios)': s('interesesGrande'),
+            'Debe Caja Grande': -s('debeGrande'),
+            'Debe Caja Chica': -s('debeChica'),
             'Multas pendientes': -s('multasPendientes'),
             'TOTAL A ENTREGAR': s('totalEntregar'),
-            'Multas canceladas': sumar(filas, (f) => multasPagadas(f.persona.libreta)),
+            'Multas canceladas': sumar(lista, (f) => multasPagadas(f.persona.libreta)),
           },
         ],
       },
       {
         nombre: 'Fondo de reparto',
         filas: [
-          { Concepto: 'Intereses caja chica', Monto: r.fondo.intereses },
-          { Concepto: 'Cuotas de caja chica', Monto: r.fondo.cuotas },
-          { Concepto: 'Rifa', Monto: r.fondo.rifa },
-          { Concepto: 'Multas', Monto: r.fondo.multas },
+          { Concepto: 'Intereses Caja Chica', Monto: r.fondo.intereses },
+          { Concepto: 'Multa semanal', Monto: fondoSemanal },
+          { Concepto: 'Otras multas', Monto: r.fondo.multas },
           { Concepto: 'TOTAL A REPARTIR', Monto: r.fondo.total },
           { Concepto: 'Integrantes', Monto: r.elegibles },
           { Concepto: 'A cada uno', Monto: r.parte },
@@ -757,246 +1183,349 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
       },
     ])
 
+  // ---------- Detalle al tocar un valor ----------
+  const nombreDe = (l: number) => d.personas.find((p) => p.libreta === l)?.nombre ?? `Libreta ${l}`
+  const fechaSesion = new Map(d.sesiones.map((x) => [x.id!, x.fecha]))
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const alFondo = (x: (typeof d.pagos)[number]) => !!x.interesACajaChica || cajaDe.get(x.prestamoId) === 'chica'
+
+  const verIntereses = () =>
+    setDetalle({
+      titulo: 'Intereses de Caja Chica',
+      cuerpo: (
+        <TablaDetalle
+          vacio="Todavía no se han cobrado intereses de Caja Chica."
+          columnas={['Fecha', 'Ahorrador', 'De dónde', 'Interés']}
+          filas={d.pagos
+            .filter((x) => alFondo(x) && x.interes > 0)
+            .sort((a, b) => a.fecha.localeCompare(b.fecha))
+            .map((x) => [
+              fechaCorta(x.fecha),
+              <Quien key="q" l={x.libreta} n={nombreDe(x.libreta)} />,
+              x.interesACajaChica && cajaDe.get(x.prestamoId) === 'grande' ? 'Último interés de reestructuración' : `Préstamo Caja Chica${x.interesDoble ? ' · doble' : ''}`,
+              q(x.interes),
+            ])}
+          total={q(r.fondo.intereses)}
+        />
+      ),
+    })
+
+  const verSemanal = () => {
+    const porPersona = new Map<number, { semanas: number; total: number }>()
+    for (const a of d.asistencias) {
+      const v = a.cajaChica + a.rifa
+      if (!v) continue
+      const x = porPersona.get(a.libreta) ?? { semanas: 0, total: 0 }
+      x.semanas++
+      x.total += v
+      porPersona.set(a.libreta, x)
+    }
+    setDetalle({
+      titulo: `Multa semanal (${q(multaSemanal(ajustes))} por semana)`,
+      cuerpo: (
+        <TablaDetalle
+          vacio="Todavía no se ha cobrado la multa semanal."
+          columnas={['Ahorrador', 'Semanas', 'Pagó']}
+          filas={[...porPersona.entries()].sort((a, b) => a[0] - b[0]).map(([l, x]) => [<Quien key="q" l={l} n={nombreDe(l)} />, String(x.semanas), q(x.total)])}
+          total={q(fondoSemanal)}
+        />
+      ),
+    })
+  }
+
+  const verMultas = () =>
+    setDetalle({
+      titulo: 'Otras multas cobradas',
+      cuerpo: (
+        <TablaDetalle
+          vacio="Todavía no se han cobrado multas."
+          columnas={['Pagada', 'Ahorrador', 'Motivo', 'Monto']}
+          filas={d.multas
+            .filter((m) => m.pagada)
+            .sort((a, b) => (a.fechaPago ?? '').localeCompare(b.fechaPago ?? ''))
+            .map((m) => [fechaCorta(m.fechaPago), <Quien key="q" l={m.libreta} n={nombreDe(m.libreta)} />, m.descripcion, q(m.monto)])}
+          total={q(r.fondo.multas)}
+        />
+      ),
+    })
+
+  const verParte = () =>
+    setDetalle({
+      titulo: 'Cómo se calcula la parte de cada uno',
+      cuerpo: (
+        <div className="space-y-4 text-[15px]">
+          <div className="rounded-md bg-gray-50 p-4">
+            <p className="angosta text-[28px] font-bold tabular-nums text-gray-900">
+              {q(r.fondo.total)} ÷ {r.elegibles} = {q(r.parte)}
+            </p>
+            <p className="mt-1 text-gray-600">Total a repartir entre los integrantes que reciben reparto.</p>
+          </div>
+          <p className="text-gray-700">
+            Reciben reparto: los ahorradores activos{ajustes.reparto.soloConPrestamoChica ? ' que hicieron préstamo en Caja Chica' : ''}. Quien se retiró solo recibe lo ahorrado.
+          </p>
+          {r.sobrante > 0 && <p className="text-gray-700">Sobran {q(r.sobrante)} por los centavos que no se pueden dividir parejo; quedan en caja.</p>}
+        </div>
+      ),
+    })
+
+  const verPersona = (f: (typeof filas)[number]) => {
+    const l = f.persona.libreta
+    const semanas = d.asistencias
+      .filter((a) => a.libreta === l && a.ahorro > 0)
+      .map((a) => ({ fecha: fechaSesion.get(a.sesionId) ?? '', ahorro: a.ahorro }))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha))
+    const interesesG = d.pagos.filter((x) => x.libreta === l && !alFondo(x) && x.interes > 0).sort((a, b) => a.fecha.localeCompare(b.fecha))
+    const prestamos = d.prestamos.filter((p) => p.libreta === l && p.estado === 'activo')
+    const multas = d.multas.filter((m) => m.libreta === l && !m.pagada)
+    setDetalle({
+      titulo: `${f.persona.libreta} · ${f.persona.nombre}`,
+      cuerpo: (
+        <div className="space-y-5">
+          <dl className="space-y-1.5 rounded-md bg-gray-50 p-4 text-[15px]">
+            <FilaCuenta t={`Ahorrado (${semanas.length} ${semanas.length === 1 ? 'semana' : 'semanas'})`} v={f.ahorro} />
+            <FilaCuenta t={f.elegible ? `+ Su parte del reparto (${q(r.fondo.total)} ÷ ${r.elegibles})` : '+ Reparto (no le toca: retirado o sin préstamo en Caja Chica)'} v={f.parteReparto} />
+            <FilaCuenta t="+ Intereses de Caja Grande que pagó (se le devuelven)" v={f.interesesGrande} />
+            <FilaCuenta t="− Lo que debe en Caja Grande" v={-f.debeGrande} />
+            <FilaCuenta t="− Lo que debe en Caja Chica" v={-f.debeChica} />
+            <FilaCuenta t="− Multas sin pagar" v={-f.multasPendientes} />
+            <div className="flex items-baseline justify-between gap-3 border-t-2 border-gray-900 pt-2">
+              <dt className="font-semibold text-gray-900">Total a entregar</dt>
+              <dd className={`angosta text-[26px] font-bold tabular-nums ${f.totalEntregar < 0 ? 'text-grana-700' : 'text-gray-900'}`}>{f.totalEntregar < 0 ? `− ${q(-f.totalEntregar)}` : q(f.totalEntregar)}</dd>
+            </div>
+          </dl>
+          <SeccionDetalle titulo="Ahorro por semana">
+            <TablaDetalle vacio="No ha ahorrado." columnas={['Reunión', 'Ahorro']} filas={semanas.map((x) => [fechaCorta(x.fecha), q(x.ahorro)])} total={q(f.ahorro)} />
+          </SeccionDetalle>
+          {interesesG.length > 0 && (
+            <SeccionDetalle titulo="Intereses de Caja Grande que se le devuelven">
+              <TablaDetalle columnas={['Fecha', 'Interés']} filas={interesesG.map((x) => [fechaCorta(x.fecha), q(x.interes)])} total={q(f.interesesGrande)} />
+            </SeccionDetalle>
+          )}
+          {prestamos.length > 0 && (
+            <SeccionDetalle titulo="Préstamos que todavía debe">
+              <TablaDetalle
+                columnas={['Caja', 'Desde', 'Prestado', 'Debe']}
+                filas={prestamos.map((p) => [<InsigniaCaja key="c" caja={p.caja} corta />, fechaCorta(p.fecha), q(p.monto), q(p.caja === 'grande' ? f.debeGrande : f.debeChica)])}
+              />
+            </SeccionDetalle>
+          )}
+          {multas.length > 0 && (
+            <SeccionDetalle titulo="Multas sin pagar">
+              <TablaDetalle columnas={['Motivo', 'Monto']} filas={multas.map((m) => [m.descripcion, q(m.monto)])} total={q(f.multasPendientes)} />
+            </SeccionDetalle>
+          )}
+        </div>
+      ),
+    })
+  }
+
+  const lineaFondo = (t: string, v: number, abrir: () => void) => (
+    <button type="button" onClick={abrir} className="group flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-2 -mx-2 text-left hover:bg-gray-50 cursor-pointer">
+      <span className="text-[15px] text-gray-700 underline decoration-gray-300 decoration-dotted underline-offset-4 group-hover:decoration-gray-700">{t}</span>
+      <span className="flex items-center gap-1.5 tabular-nums text-gray-900">
+        {q(v)}
+        <ChevronRight className="size-4 text-gray-400 group-hover:text-gray-700" />
+      </span>
+    </button>
+  )
+
   return (
     <>
-      <Tarjeta titulo={`Cierre de cuenta · ${fechaCorta(ajustes.fechaCierre)}`}>
-        <div className="grid sm:grid-cols-2 gap-6">
-          <div>
-            <h4 className="font-semibold mb-2">Lo que se reparte entre todos</h4>
-            <dl className="grid grid-cols-2 gap-y-1 text-sm">
-              <dt className="text-gray-600">Intereses de caja chica</dt>
-              <dd className="num">{q(r.fondo.intereses)}</dd>
-              {ajustes.reparto.incluirCuotasCaja && (
-                <>
-                  <dt className="text-gray-600">Caja chica (Q{ajustes.cuotaCajaChica} semanal)</dt>
-                  <dd className="num">{q(r.fondo.cuotas)}</dd>
-                </>
-              )}
-              {ajustes.reparto.incluirRifa && (
-                <>
-                  <dt className="text-gray-600">Rifa (Q{ajustes.cuotaRifa} semanal)</dt>
-                  <dd className="num">{q(r.fondo.rifa)}</dd>
-                </>
-              )}
-              {ajustes.reparto.incluirMultas && (
-                <>
-                  <dt className="text-gray-600">Multas cobradas</dt>
-                  <dd className="num">{q(r.fondo.multas)}</dd>
-                </>
-              )}
-              <dt className="font-bold border-t pt-1">Total a repartir</dt>
-              <dd className="num font-bold border-t pt-1">{q(r.fondo.total)}</dd>
-              <dt className="text-gray-600">Entre</dt>
-              <dd className="num">{r.elegibles} integrantes</dd>
-              <dt className="font-bold text-emerald-700">Le toca a cada uno</dt>
-              <dd className="num font-bold text-emerald-700 text-lg">{q(r.parte)}</dd>
-            </dl>
-            {r.sobrante > 0 && <p className="text-xs text-gray-500 mt-1">Sobran {q(r.sobrante)} por redondeo (quedan en caja).</p>}
-          </div>
-          <div className="no-imprimir space-y-2 text-sm">
-            <h4 className="font-semibold">¿Qué entra al reparto?</h4>
-            <p className="text-gray-600">Los intereses de caja chica siempre se reparten. Los de caja grande se le devuelven a quien los pagó.</p>
-            {(
-              [
-                ['incluirCuotasCaja', `Repartir la caja chica (${q(ajustes.cuotaCajaChica)} semanal)`],
-                ['incluirRifa', `Repartir la rifa (${q(ajustes.cuotaRifa)} semanal)`],
-                ['incluirMultas', 'Repartir las multas cobradas'],
-                ['soloConPrestamoChica', 'Solo reciben quienes hicieron préstamo en caja chica (regla 7 de la libreta)'],
-              ] as [keyof Ajustes['reparto'], string][]
-            ).map(([k, t]) => (
-              <label key={k} className="flex items-start gap-2">
-                <input type="checkbox" checked={ajustes.reparto[k]} onChange={(e) => cambiar(k, e.target.checked)} className="size-4 mt-0.5 accent-emerald-700" />
-                {t}
-              </label>
-            ))}
-          </div>
-        </div>
-      </Tarjeta>
-
-      <div className="no-imprimir flex justify-end gap-2">
+      <div className="no-imprimir flex flex-wrap items-center gap-3">
+        <p className="flex-1 min-w-60 text-[15px] text-gray-600">
+          Cierre de cuenta del <b className="font-semibold text-gray-900">{fechaLarga(ajustes.fechaCierre)}</b>. Toque cualquier valor o persona para ver de dónde sale.
+        </p>
         <Exportar pdf={pdf} excel={excel} />
       </div>
 
-      <Tarjeta>
-        <div className="overflow-x-auto -mx-4 sm:mx-0">
-          <table className="tabla">
+      <Cifras
+        items={[
+          { etiqueta: 'Total a repartir', valor: q(r.fondo.total), detalle: 'Intereses de Caja Chica y multas', onClick: verParte },
+          { etiqueta: 'Le toca a cada uno', valor: q(r.parte), color: 'text-anil-700', detalle: `Entre ${r.elegibles} integrantes · ver cálculo`, onClick: verParte },
+          { etiqueta: 'Total ahorrado', valor: q(s('ahorro')), detalle: `${lista.length} ahorradores` },
+          { etiqueta: 'Total a entregar', valor: q(s('totalEntregar')), color: 'text-anil-700', detalle: 'Ahorro + reparto − deudas' },
+        ]}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Tarjeta titulo="Lo que se reparte entre todos">
+          <div className="space-y-0.5">
+            {lineaFondo('Intereses de Caja Chica', r.fondo.intereses, verIntereses)}
+            {semanalEnReparto && lineaFondo(`Multa semanal (${q(multaSemanal(ajustes))} por semana)`, fondoSemanal, verSemanal)}
+            {ajustes.reparto.incluirMultas && lineaFondo('Otras multas cobradas', r.fondo.multas, verMultas)}
+          </div>
+          <button type="button" onClick={verParte} className="mt-3 flex w-full items-baseline justify-between border-t-2 border-gray-900 pt-3 text-left cursor-pointer">
+            <span className="font-semibold text-gray-900">Total a repartir</span>
+            <span className="angosta text-[24px] font-bold tabular-nums">{q(r.fondo.total)}</span>
+          </button>
+          <p className="mt-3 text-[13px] text-gray-600">
+            Los intereses de <b className="font-semibold">Caja Grande</b> no se reparten: se le devuelven a quien los pagó.
+          </p>
+          {r.sobrante > 0 && (
+            <p className="mt-2 rounded-md bg-gray-50 px-3 py-2 text-[14px] text-gray-800">
+              {q(r.fondo.total)} entre {r.elegibles} da {q(r.parte)} a cada uno (se redondea hacia abajo al centavo). <b className="font-semibold">Sobrante por redondeo: {q(r.sobrante)}</b> · no se reparte a nadie y queda en caja.
+            </p>
+          )}
+        </Tarjeta>
+        <Tarjeta titulo="¿Qué entra al reparto?" className="no-imprimir">
+          {!esAdmin && <p className="mb-2 text-[15px] text-gray-600">Solo el administrador puede cambiar estas opciones.</p>}
+          <div className="space-y-2.5 text-[15px]">
+            {(
+              [
+                [['incluirCuotasCaja', 'incluirRifa'], `Repartir la multa semanal (${q(multaSemanal(ajustes))})`, semanalEnReparto],
+                [['incluirMultas'], 'Repartir las otras multas cobradas (tarde, sin libreta…)', ajustes.reparto.incluirMultas],
+                [['soloConPrestamoChica'], 'Solo reciben quienes hicieron préstamo en Caja Chica (regla 7 de la libreta)', ajustes.reparto.soloConPrestamoChica],
+              ] as [(keyof Ajustes['reparto'])[], string, boolean][]
+            ).map(([ks, texto, v]) => (
+              <label key={ks.join()} className="flex items-start gap-2.5">
+                <input type="checkbox" checked={v} disabled={!esAdmin} onChange={(e) => cambiar(ks, e.target.checked)} className="size-4 mt-1 accent-anil-700 disabled:opacity-60" />
+                {texto}
+              </label>
+            ))}
+          </div>
+        </Tarjeta>
+      </div>
+
+      <Tarjeta className="!p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-4 pb-3 sm:px-5">
+          <h3 className="mr-auto text-[17px] font-semibold text-gray-900">Lo que recibe cada uno</h3>
+          <Buscador valor={buscar} onCambio={setBuscar} />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="tabla tabla-fija">
             <thead>
               <tr>
-                <ThOrden orden={orden} campo="libreta">No</ThOrden>
-                <ThOrden orden={orden} campo="nombre">Nombres</ThOrden>
-                <ThOrden orden={orden} campo="ahorro" num>Ahorrado</ThOrden>
-                <ThOrden orden={orden} campo="reparto" num>+ Reparto</ThOrden>
-                <ThOrden orden={orden} campo="grande" num>+ Intereses c. grande</ThOrden>
-                <ThOrden orden={orden} campo="debe" num>− Debe préstamos</ThOrden>
-                <ThOrden orden={orden} campo="multas" num>− Multas pend.</ThOrden>
-                <ThOrden orden={orden} campo="total" num>Total a entregar</ThOrden>
+                <ThQuien orden={orden} />
+                <ThOrden orden={orden} campo="ahorro" num>
+                  Ahorrado
+                </ThOrden>
+                <ThOrden orden={orden} campo="reparto" num>
+                  + Reparto
+                </ThOrden>
+                <ThOrden orden={orden} campo="grande" num>
+                  + Int. C. Grande
+                </ThOrden>
+                <ThOrden orden={orden} campo="descuentos" num>
+                  − Deudas
+                </ThOrden>
+                <ThOrden orden={orden} campo="total" num className="sep">
+                  A entregar
+                </ThOrden>
+                <th className="w-10 pr-4 sm:pr-5" aria-label="Ver detalle" />
               </tr>
             </thead>
             <tbody>
-              {filas.map((f) => (
-                <tr key={f.persona.libreta} className={f.persona.activo ? '' : 'text-gray-400'}>
-                  <td className="text-center font-semibold">{f.persona.libreta}</td>
-                  <td>
-                    {f.persona.nombre}
-                    {!f.persona.activo && <span className="text-xs"> (retirado: solo su ahorro)</span>}
-                  </td>
-                  <Celda v={f.ahorro} />
-                  <Celda v={f.parteReparto} />
-                  <Celda v={f.interesesGrande} />
-                  <td className="num text-red-700">{f.debePrestamos ? `− ${q(f.debePrestamos)}` : ''}</td>
-                  <td className="num text-red-700">{f.multasPendientes ? `− ${q(f.multasPendientes)}` : ''}</td>
-                  <td className={`num font-bold ${f.totalEntregar < 0 ? 'text-red-700' : 'text-emerald-800'}`}>{q(f.totalEntregar)}</td>
-                </tr>
-              ))}
+              {filas.length === 0 && <SinResultados columnas={7} />}
+              {filas.map((f) => {
+                const deudas = redondear(f.debePrestamos + f.multasPendientes)
+                return (
+                  <tr key={f.persona.libreta} onClick={() => verPersona(f)} className={`cursor-pointer ${f.persona.activo ? '' : 'text-gray-500'}`}>
+                    <CeldaQuien p={f.persona} nota={!f.persona.activo && <span className="shrink-0 text-[12px]">retirado</span>} />
+                    <Celda v={f.ahorro} />
+                    <Celda v={f.parteReparto} />
+                    <Celda v={f.interesesGrande} />
+                    <td className="num text-grana-700" title={deudas ? `Caja Grande ${q(f.debeGrande)} · Caja Chica ${q(f.debeChica)} · multas ${q(f.multasPendientes)}` : undefined}>
+                      {deudas ? `− ${q(deudas)}` : ''}
+                    </td>
+                    <td className={`num sep font-bold ${f.totalEntregar < 0 ? 'text-grana-700' : 'text-anil-800'}`}>{f.totalEntregar < 0 ? `− ${q(-f.totalEntregar)}` : q(f.totalEntregar)}</td>
+                    <td className="pr-4 text-gray-400 sm:pr-5">
+                      <ChevronRight className="size-4" />
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
             <tfoot>
-              <tr className="font-bold bg-emerald-50">
-                <td></td>
+              <tr className="font-bold">
                 <td>TOTAL</td>
                 <td className="num">{q(s('ahorro'))}</td>
                 <td className="num">{q(s('parteReparto'))}</td>
                 <td className="num">{q(s('interesesGrande'))}</td>
-                <td className="num">{q(s('debePrestamos'))}</td>
-                <td className="num">{q(s('multasPendientes'))}</td>
-                <td className="num">{q(s('totalEntregar'))}</td>
+                <td className="num">{q(redondear(s('debePrestamos') + s('multasPendientes')))}</td>
+                <td className="num sep">{q(s('totalEntregar'))}</td>
+                <td className="pr-4 sm:pr-5" />
               </tr>
             </tfoot>
           </table>
         </div>
+        {r.sobrante > 0 && (
+          <p className="border-t border-gray-200 px-4 py-3 text-[14px] text-gray-800 sm:px-5">
+            La columna “+ Reparto” suma {q(s('parteReparto'))}, que es {q(r.sobrante)} menos que el total a repartir ({q(r.fondo.total)}). <b className="font-semibold">Sobrante por redondeo: {q(r.sobrante)}</b> · queda en caja.
+          </p>
+        )}
       </Tarjeta>
+
+      <Modal abierto={!!detalle} onCerrar={() => setDetalle(null)} titulo={detalle?.titulo ?? ''} ancho="max-w-2xl">
+        {detalle?.cuerpo}
+      </Modal>
+      <Toast mensaje={toast} />
     </>
   )
 }
 
-// =====================================================================
-// HISTORIAL (bitácora de todo lo que se hizo)
-// =====================================================================
-function VistaHistorial({ ajustes }: { ajustes: Ajustes }) {
-  const [texto, setTexto] = useState('')
-  const [tipo, setTipo] = useState<TipoHistorial | ''>('')
-  const [desde, setDesde] = useState('')
-  const [hasta, setHasta] = useState('')
-  const [limite, setLimite] = useState(200)
-  const todos = useLiveQuery(() => db.historial.orderBy('id').reverse().toArray(), [], [])
-
-  const t = normalizar(texto)
-  const filtrados = todos.filter(
-    (h) =>
-      (!tipo || h.tipo === tipo) &&
-      (!desde || h.fecha >= desde) &&
-      (!hasta || h.fecha <= hasta) &&
-      (!t || String(h.libreta ?? '') === t || normalizar(h.descripcion).includes(t)),
-  )
-  const hora = (m: string) => new Date(m).toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' })
-  const titulo = [
-    tipo && NOMBRE_HISTORIAL[tipo],
-    texto && `“${texto}”`,
-    desde && `desde ${fechaCorta(desde)}`,
-    hasta && `hasta ${fechaCorta(hasta)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
-  const pdf = () =>
-    descargarPDF(
-      {
-        archivo: `historial-${hoyISO()}.pdf`,
-        titulo: 'Historial de movimientos',
-        subtitulo: `${filtrados.length} registros${titulo ? ` · ${titulo}` : ''}`,
-        bloques: [
-          {
-            columnas: [
-              { t: 'Fecha', ancho: 18 },
-              { t: 'Hora', ancho: 19 },
-              { t: 'Tipo', ancho: 24 },
-              { t: 'No', tipo: 'n', ancho: 10 },
-              { t: 'Descripción' },
-              { t: 'Monto', tipo: 'q', ancho: 22 },
-            ],
-            filas: filtrados.map((h) => [fechaCorta(h.fecha), hora(h.momento), NOMBRE_HISTORIAL[h.tipo] + (h.admin ? '' : ' *'), h.libreta ?? '', h.descripcion, h.monto ?? '']),
-          },
-        ],
-        notas: ['* = hecho en modo cobro (sin administrador).'],
-      },
-      ajustes,
-    )
-
-  const excel = () =>
-    exportarExcel(`historial-${hoyISO()}.xlsx`, [
-      {
-        nombre: 'Historial',
-        filas: filtrados.map((h) => ({
-          Fecha: fechaCorta(h.fecha),
-          Hora: hora(h.momento),
-          Tipo: NOMBRE_HISTORIAL[h.tipo],
-          Libreta: h.libreta ?? null,
-          Descripción: h.descripcion,
-          Monto: h.monto ?? null,
-          Modo: h.admin ? 'Administrador' : 'Cobro',
-        })),
-      },
-    ])
-
+/** Número de libreta y nombre, en las tablas de detalle */
+function Quien({ l, n }: { l: number; n: string }) {
   return (
-    <>
-      <Tarjeta>
-        <p className="text-sm text-gray-600 mb-3">
-          Aquí queda anotado <b>todo lo que se hace</b> en la app: llegadas, correcciones, préstamos, pagos, multas, cambios de fecha, borrados y ajustes. No se
-          puede editar.
-        </p>
-        <div className="grid sm:grid-cols-4 gap-3">
-          <Entrada value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar nombre, libreta o texto…" />
-          <Selector value={tipo} onChange={(e) => setTipo(e.target.value as TipoHistorial | '')}>
-            <option value="">Todos los tipos</option>
-            {(Object.keys(NOMBRE_HISTORIAL) as TipoHistorial[]).map((k) => (
-              <option key={k} value={k}>
-                {NOMBRE_HISTORIAL[k]}
-              </option>
-            ))}
-          </Selector>
-          <Entrada type="date" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Desde" />
-          <Entrada type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} aria-label="Hasta" />
-        </div>
-        <div className="flex flex-wrap items-center gap-2 mt-3">
-          <span className="text-sm text-gray-500 flex-1">{filtrados.length} registros</span>
-          <Exportar pdf={pdf} excel={excel} />
-        </div>
-      </Tarjeta>
+    <span className="inline-flex max-w-full items-center gap-2">
+      <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-sm bg-gray-100 px-1 text-[12px] font-semibold tabular-nums text-gray-700">{l}</span>
+      <span className="truncate">{n}</span>
+    </span>
+  )
+}
 
-      <Tarjeta>
-        {filtrados.length === 0 ? (
-          <Vacio>No hay registros con esos filtros.</Vacio>
-        ) : (
-          <ul className="divide-y">
-            {filtrados.slice(0, limite).map((h) => (
-              <li key={h.id} className="py-2.5 flex gap-3">
-                <div className="w-20 shrink-0 text-xs text-gray-500 tabular-nums">
-                  {fechaCorta(h.fecha)}
-                  <br />
-                  {hora(h.momento)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <span
-                    className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold mr-2 ${
-                      h.tipo === 'borrado' ? 'bg-red-100 text-red-800' : h.tipo === 'correccion' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-800'
-                    }`}
-                  >
-                    {NOMBRE_HISTORIAL[h.tipo]}
-                  </span>
-                  {!h.admin && <span className="text-[11px] text-gray-400 mr-2">modo cobro</span>}
-                  <span className="text-sm">{h.descripcion}</span>
-                </div>
-                {h.monto != null && <div className="text-sm font-semibold tabular-nums whitespace-nowrap">{q(h.monto)}</div>}
-              </li>
+function FilaCuenta({ t, v }: { t: string; v: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-gray-700">{t}</dt>
+      <dd className={`tabular-nums whitespace-nowrap ${v < 0 ? 'text-grana-700' : v ? 'text-gray-900' : 'text-gray-400'}`}>{v < 0 ? `− ${q(-v)}` : q(Math.abs(v))}</dd>
+    </div>
+  )
+}
+
+function SeccionDetalle({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-[15px] font-semibold text-gray-900">{titulo}</h3>
+      {children}
+    </section>
+  )
+}
+
+/** Tabla corta para las ventanas de detalle: la última columna es el monto */
+function TablaDetalle({ columnas, filas, total, vacio = 'Sin datos.' }: { columnas: string[]; filas: ReactNode[][]; total?: string; vacio?: string }) {
+  if (filas.length === 0) return <p className="rounded-md bg-gray-50 px-4 py-3 text-[15px] text-gray-600">{vacio}</p>
+  return (
+    <div className="max-h-[50vh] overflow-y-auto rounded-md border border-gray-200">
+      <table className="tabla">
+        <thead className="sticky top-0 bg-white">
+          <tr>
+            {columnas.map((c, i) => (
+              <th key={c} className={i === columnas.length - 1 ? 'num' : ''}>
+                {c}
+              </th>
             ))}
-          </ul>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f, i) => (
+            <tr key={i}>
+              {f.map((c, j) => (
+                <td key={j} className={j === f.length - 1 ? 'num font-medium text-gray-900' : 'text-gray-700'}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {total && (
+          <tfoot className="sticky bottom-0">
+            <tr className="font-semibold">
+              <td colSpan={columnas.length - 1}>Total</td>
+              <td className="num">{total}</td>
+            </tr>
+          </tfoot>
         )}
-        {filtrados.length > limite && (
-          <Boton variante="suave" className="w-full mt-3" onClick={() => setLimite(limite + 200)}>
-            Ver más ({filtrados.length - limite} restantes)
-          </Boton>
-        )}
-      </Tarjeta>
-    </>
+      </table>
+    </div>
   )
 }

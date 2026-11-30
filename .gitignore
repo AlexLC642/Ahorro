@@ -1,5 +1,65 @@
-node_modules
-dist
-dev-dist
-*.local
+# =====================================================================
+# Qué NO se sube a GitHub
+# Todo lo demás (código en src/, public/, configuración, PRODUCT.md,
+# DESIGN.md, README.md, pnpm-lock.yaml, .claude/agents/, y las notas de
+# diseño en .impeccable/) sí se sube.
+# =====================================================================
+
+# --- Dependencias: se reinstalan con `corepack pnpm install` -----------
+node_modules/
+
+# --- Lo que genera la compilación (Vercel la hace solo al publicar) -----
+dist/
+dev-dist/
 *.tsbuildinfo
+.vite/
+
+# --- DATOS DEL GRUPO: nunca deben quedar en internet --------------------
+# Respaldos que descarga la app (traen nombres, ahorros, préstamos y PINs cifrados)
+respaldo-ahorro-*.json
+respaldo*.json
+# Listados, libretas y reportes exportados (Excel / PDF / CSV)
+*.xlsx
+*.xls
+*.xlsb
+*.csv
+*.pdf
+# Archivos temporales de Excel abiertos (~$archivo.xlsx)
+~$*
+
+# --- Secretos y configuración local --------------------------------------
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+.vercel/
+
+# --- Herramientas de trabajo (se regeneran) -------------------------------
+# Mapa del código de graphify: `python -m graphify update .`
+graphify-out/
+# Claude Code: solo se suben los agentes; los permisos de esta computadora no
+.claude/*
+!.claude/agents/
+# Impeccable: se suben las notas de diseño (surfaces, design.json, brief);
+# las capturas de revisión, registros de preguntas y archivos de trabajo no
+.impeccable/review/
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/build/
+.impeccable/config.local.json
+
+# --- Registros ------------------------------------------------------------
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# --- Sistema operativo y editores ------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

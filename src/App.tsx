@@ -1,44 +1,44 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useOcupado } from './lib/carga'
-import {
-  BarChart3,
-  CheckCircle2,
-  Download,
-  Fingerprint,
-  HandCoins,
-  Lock,
-  LockOpen,
-  Settings,
-  Share,
-  Users,
-  WifiOff,
-  X,
-  type LucideIcon,
-} from 'lucide-react'
-import { useAdmin, useAjustes } from './lib/contexto'
+import { BarChart3, CalendarDays, ChevronsUpDown, Download, HandCoins, Landmark, LayoutGrid, ScanLine, Settings, Share, Users, WifiOff, X, type LucideIcon } from 'lucide-react'
+import { NOMBRE_ROL, type Usuario } from './db'
+import { useAjustes, useSesion } from './lib/contexto'
 import { useEnLinea } from './lib/hooks'
 import { generarCalendario } from './lib/sesiones'
 import { fijarReuniones } from './lib/prestamos'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
-import { llaveGuardada } from './lib/biometria'
+import { iniciales } from './lib/acceso'
 import { useInstalar } from './lib/instalar'
-import { BarraCarga, Boton, BotonIcono, EntradaDigitos, EsqueletoPagina, Modal } from './components/ui'
+import { seccionDe } from './lib/seccion'
+import { Avatar, BarraCarga, Boton, BotonIcono, EsqueletoPagina, Modal } from './components/ui'
+import Cuenta from './components/Cuenta'
+import OfrecerHuella from './components/OfrecerHuella'
+import Acceso from './pages/Acceso'
+import Inicio from './pages/Inicio'
 import Asistencia from './pages/Asistencia'
 import Ahorradores from './pages/Ahorradores'
 import Libreta from './pages/Libreta'
-import Prestamos from './pages/Prestamos'
+import Prestamos, { IrACaja } from './pages/Prestamos'
 import Reportes from './pages/Reportes'
 import Ajustes from './pages/Ajustes'
+import Calendario from './pages/Calendario'
 
-/** Menú en 3 grupos: lo del día, lo del grupo y la administración */
-const MENU: { a: string; t: string; corto?: string; i: LucideIcon; admin: boolean; grupo: string }[] = [
-  { a: '/', t: 'Hoy', i: CheckCircle2, admin: false, grupo: 'Día a día' },
-  { a: '/ahorradores', t: 'Ahorradores', corto: 'Personas', i: Users, admin: false, grupo: 'Grupo' },
-  { a: '/prestamos', t: 'Préstamos', i: HandCoins, admin: false, grupo: 'Grupo' },
-  { a: '/reportes', t: 'Reportes', i: BarChart3, admin: true, grupo: 'Administración' },
-  { a: '/ajustes', t: 'Ajustes', i: Settings, admin: true, grupo: 'Administración' },
+/**
+ * Menú. En la computadora cada caja es su propia sección; en el celular las dos cajas
+ * comparten la pestaña "Préstamos" (adentro se cambia de caja). Ajustes es solo del administrador.
+ */
+const MENU: { a: string; t: string; corto?: string; i: LucideIcon; admin: boolean; grupo: string; donde: 'ambos' | 'escritorio' | 'movil' }[] = [
+  { a: '/', t: 'Inicio', i: LayoutGrid, admin: false, grupo: 'General', donde: 'ambos' },
+  { a: '/cobro', t: 'Cobro del día', corto: 'Cobro', i: ScanLine, admin: false, grupo: 'General', donde: 'ambos' },
+  { a: '/ahorradores', t: 'Ahorradores', corto: 'Personas', i: Users, admin: false, grupo: 'General', donde: 'ambos' },
+  { a: '/prestamos/chica', t: 'Caja Chica', i: HandCoins, admin: false, grupo: 'Préstamos', donde: 'escritorio' },
+  { a: '/prestamos/grande', t: 'Caja Grande', i: Landmark, admin: false, grupo: 'Préstamos', donde: 'escritorio' },
+  { a: '/prestamos', t: 'Préstamos', i: HandCoins, admin: false, grupo: 'Préstamos', donde: 'movil' },
+  { a: '/reportes', t: 'Reportes', i: BarChart3, admin: false, grupo: 'Consultas', donde: 'ambos' },
+  { a: '/calendario', t: 'Calendario', i: CalendarDays, admin: false, grupo: 'Consultas', donde: 'escritorio' },
+  { a: '/ajustes', t: 'Ajustes y usuarios', corto: 'Ajustes', i: Settings, admin: true, grupo: 'Administración', donde: 'escritorio' },
 ]
 
 /** Resumen corto de un texto (para detectar cambios en el calendario) */
@@ -48,23 +48,29 @@ function hashCorto(s: string): number {
   return h
 }
 
-function Marca({ nombre, modo }: { nombre: string; modo: string }) {
+function Marca({ nombre }: { nombre: string }) {
   return (
-    <div className="flex items-center gap-3 min-w-0">
-      <img src="/icon.svg" alt="" className="size-9 rounded-[10px]" />
-      <div className="min-w-0">
-        <div className="font-semibold text-[15px] leading-tight text-gray-900 truncate">{nombre}</div>
-        <div className="text-xs text-gray-500">{modo}</div>
-      </div>
+    <div className="flex items-center gap-2.5 min-w-0">
+      <img src="/icon.svg" alt="" className="size-8 rounded-md" />
+      <div className="angosta min-w-0 font-bold text-[19px] leading-tight text-white line-clamp-2 [text-wrap:balance]">{nombre}</div>
     </div>
   )
 }
 
 export default function App() {
+  const { usuario } = useSesion()
+  // Mientras se averigua si hay alguien adentro, pantalla en blanco (es un instante)
+  if (usuario === undefined) return <div className="min-h-dvh bg-anil-900" />
+  if (usuario === null) return <Acceso />
+  return <Aplicacion usuario={usuario} />
+}
+
+function Aplicacion({ usuario }: { usuario: Usuario }) {
   const ajustes = useAjustes()
-  const { esAdmin, salirAdmin, pidePin, setPidePin } = useAdmin()
+  const { esAdmin } = useSesion()
   const enLinea = useEnLinea()
   const ubicacion = useLocation()
+  const [cuenta, setCuenta] = useState(false)
 
   useEffect(() => {
     generarCalendario()
@@ -76,110 +82,128 @@ export default function App() {
   // Clave que cambia cuando cambia el calendario: obliga a recalcular las fechas de pago en las pantallas
   const claveCalendario = reuniones ? reuniones.map((s) => (s.estado === 'cancelada' ? 'x' : s.fecha)).join() : ''
 
-  const menu = MENU.filter((m) => !m.admin || esAdmin)
-  const modo = esAdmin ? 'Administrador' : 'Modo cobro'
-  const alternarAdmin = () => (esAdmin ? salirAdmin() : setPidePin(true))
+  const menu = MENU.filter((m) => (!m.admin || esAdmin) && m.donde !== 'movil')
+  // Abajo en el celular caben 5: Ajustes queda en "Mi cuenta"
+  const pestanas = MENU.filter((m) => m.donde !== 'escritorio')
 
   return (
     <div className="min-h-dvh">
       {/* ---------- Menú lateral (computadora) ---------- */}
-      <aside className="no-imprimir hidden lg:flex fixed inset-y-0 left-0 z-40 w-64 flex-col border-r border-gray-200/80 bg-white px-3 py-5">
-        <div className="px-2 mb-8">
-          <Marca nombre={ajustes.nombreGrupo} modo={modo} />
+      <aside className="no-imprimir hidden lg:flex fixed inset-y-0 left-0 z-40 w-64 flex-col bg-anil-900 px-3 py-5 text-white">
+        <div className="px-3 mb-7">
+          <Marca nombre={ajustes.nombreGrupo} />
         </div>
-        <nav className="flex-1">
+        <nav className="flex-1 space-y-0.5">
           {menu.map((m, i) => (
             <div key={m.a}>
-              {m.grupo !== menu[i - 1]?.grupo && <div className={`px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-gray-400 ${i ? 'pt-5' : ''}`}>{m.grupo}</div>}
-            <NavLink
-              key={m.a}
-              to={m.a}
-              end={m.a === '/'}
-              className={({ isActive }) =>
-                `group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                  isActive ? 'bg-gray-100 text-gray-900' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-                }`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <m.i className={`size-[18px] ${isActive ? 'text-emerald-700' : 'text-gray-400 group-hover:text-gray-600'}`} />
-                  {m.t}
-                </>
-              )}
-            </NavLink>
+              {m.grupo !== menu[i - 1]?.grupo && <div className={`px-3 pb-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-anil-300 ${i ? 'pt-6' : ''}`}>{m.grupo}</div>}
+              <NavLink
+                to={m.a}
+                end={m.a === '/'}
+                className={({ isActive }) =>
+                  `group relative flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] font-medium transition-colors ${
+                    isActive ? 'bg-white/10 text-white' : 'text-anil-100 hover:bg-white/5 hover:text-white'
+                  }`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <m.i className={`size-[18px] ${isActive ? 'text-white' : 'text-anil-300 group-hover:text-anil-100'}`} strokeWidth={isActive ? 2.2 : 1.9} />
+                    <span className="flex-1">{m.t}</span>
+                    {/* Rombo del color de la sección */}
+                    <span
+                      className={`size-2.5 rotate-45 rounded-[1px] transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`}
+                      style={{ background: seccionDe(m.a).marca ?? seccionDe(m.a).color }}
+                      aria-hidden
+                    />
+                  </>
+                )}
+              </NavLink>
             </div>
           ))}
         </nav>
-        <div className="space-y-2 px-1">
+        <div className="space-y-2">
           {!enLinea && (
-            <div className="flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+            <div className="mx-1 flex items-center gap-2 rounded-md bg-white/10 px-3 py-2 text-[13px] text-anil-100">
               <WifiOff className="size-3.5" /> Sin internet · todo se guarda igual
             </div>
           )}
           <button
-            onClick={alternarAdmin}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 cursor-pointer"
+            onClick={() => setCuenta(true)}
+            className="flex w-full items-center gap-3 rounded-md bg-white/[0.07] px-2.5 py-2 text-left hover:bg-white/[0.12] cursor-pointer"
           >
-            {esAdmin ? <LockOpen className="size-[18px] text-emerald-700" /> : <Lock className="size-[18px] text-gray-400" />}
-            {esAdmin ? 'Salir de administrador' : 'Entrar como administrador'}
+            <Avatar texto={iniciales(usuario.nombre)} rol={usuario.rol} className="size-9 text-[13px]" />
+            <span className="flex-1 min-w-0">
+              <span className="block truncate text-[15px] font-medium text-white">{usuario.nombre}</span>
+              <span className="block text-[13px] text-anil-200">{NOMBRE_ROL[usuario.rol]}</span>
+            </span>
+            <ChevronsUpDown className="size-4 text-anil-300" />
           </button>
         </div>
       </aside>
 
       <div className="lg:pl-64 flex min-h-dvh flex-col">
         {/* ---------- Encabezado (celular / tablet) ---------- */}
-        <header className="no-imprimir lg:hidden sticky top-0 z-40 border-b border-gray-200/80 bg-white/90 backdrop-blur pt-[env(safe-area-inset-top)]">
+        <header className="no-imprimir lg:hidden sticky top-0 z-40 bg-anil-900 pt-[env(safe-area-inset-top)]">
           <div className="flex h-14 items-center gap-3 px-4">
             <div className="flex-1 min-w-0">
-              <Marca nombre={ajustes.nombreGrupo} modo={modo} />
+              <Marca nombre={ajustes.nombreGrupo} />
             </div>
-            {!enLinea && <WifiOff className="size-4 text-gray-400" aria-label="Sin internet" />}
-            <BotonIcono icono={esAdmin ? LockOpen : Lock} etiqueta={esAdmin ? 'Salir de administrador' : 'Entrar como administrador'} onClick={alternarAdmin} className={esAdmin ? '!text-emerald-700' : ''} />
+            {!enLinea && <WifiOff className="size-4 text-anil-200" aria-label="Sin internet" />}
+            <button onClick={() => setCuenta(true)} className="rounded-md cursor-pointer" aria-label={`Mi cuenta: ${usuario.nombre}`}>
+              <Avatar texto={iniciales(usuario.nombre)} rol={usuario.rol} className="size-8 text-[13px]" />
+            </button>
           </div>
         </header>
 
         <AvisoInstalar />
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-[calc(var(--nav-h)+1.5rem)]">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-9 pb-[calc(var(--nav-h)+1.5rem)]">
           {/* Mientras llega el calendario se ve la forma de la página (las fechas de pago dependen de él) */}
           {!reuniones && <EsqueletoPagina />}
           {reuniones && (
-          // Cada pantalla entra con una animación corta al cambiar de sección
-          <div key={ubicacion.pathname} className="animate-entrada">
-          <Routes key={claveCalendario.length + ':' + hashCorto(claveCalendario)}>
-            <Route path="/" element={<Asistencia />} />
-            <Route path="/ahorradores" element={<Ahorradores />} />
-            <Route path="/libreta/:libreta" element={<Libreta />} />
-            <Route path="/prestamos" element={<Prestamos />} />
-            {/* El calendario ahora vive dentro de Ajustes */}
-          <Route path="/calendario" element={<Navigate to="/ajustes?seccion=calendario" replace />} />
-            {esAdmin && <Route path="/reportes" element={<Reportes />} />}
-            {esAdmin && <Route path="/ajustes" element={<Ajustes />} />}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-          </div>
+            // Cada pantalla entra con una animación corta al cambiar de sección
+            <div key={ubicacion.pathname} className="animate-entrada">
+              <Routes key={claveCalendario.length + ':' + hashCorto(claveCalendario)}>
+                <Route path="/" element={<Inicio />} />
+                <Route path="/cobro" element={<Asistencia />} />
+                <Route path="/ahorradores" element={<Ahorradores />} />
+                <Route path="/libreta/:libreta" element={<Libreta />} />
+                <Route path="/prestamos" element={<IrACaja />} />
+                <Route path="/prestamos/:caja" element={<Prestamos />} />
+                <Route path="/calendario" element={<Calendario />} />
+                <Route path="/reportes" element={<Reportes />} />
+                {esAdmin && <Route path="/ajustes" element={<Ajustes />} />}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </div>
           )}
         </main>
       </div>
 
       {/* ---------- Pestañas abajo (celular / tablet), como en las apps nativas ---------- */}
-      <nav className="no-imprimir lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-gray-200/80 bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
+      <nav className="no-imprimir lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]">
         <div className="flex">
-          {menu.map((m) => (
+          {pestanas.map((m) => (
             <NavLink
               key={m.a}
               to={m.a}
               end={m.a === '/'}
               className={({ isActive }) =>
-                `flex-1 min-w-0 flex flex-col items-center justify-center gap-1 h-16 text-[11px] font-medium select-none transition-colors ${
-                  isActive ? 'text-emerald-700' : 'text-gray-500'
+                `relative flex-1 min-w-0 flex flex-col items-center justify-center gap-1 h-16 text-[12px] font-semibold select-none transition-colors ${
+                  isActive ? 'text-gray-900' : 'text-gray-500'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  <m.i className="size-[22px]" strokeWidth={isActive ? 2.2 : 1.8} />
+                  {/* Hilo de color arriba de la pestaña activa */}
+                  <span
+                    className={`absolute top-0 inset-x-3 h-[3px] transition-opacity ${isActive ? 'opacity-100' : 'opacity-0'}`}
+                    style={{ background: seccionDe(m.a).color }}
+                    aria-hidden
+                  />
+                  <m.i className="size-[22px]" strokeWidth={isActive ? 2.3 : 1.8} />
                   <span className="truncate max-w-full px-0.5">{m.corto ?? m.t}</span>
                 </>
               )}
@@ -189,7 +213,8 @@ export default function App() {
       </nav>
 
       <BarraGlobal />
-      <PedirPin abierto={pidePin} onCerrar={() => setPidePin(false)} />
+      <Cuenta abierto={cuenta} onCerrar={() => setCuenta(false)} usuario={usuario} />
+      <OfrecerHuella usuario={usuario} />
     </div>
   )
 }
@@ -238,16 +263,16 @@ function AvisoInstalar() {
   }
 
   return (
-    <div className="no-imprimir border-b border-gray-200/80 bg-white">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 flex items-center gap-3 text-sm">
-        <Download className="size-4 text-emerald-700 shrink-0" />
-        <span className="flex-1 text-gray-700">
+    <div className="no-imprimir bg-maiz-50 border-b border-maiz-200">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 flex items-center gap-3 text-[15px]">
+        <Download className="size-4 text-maiz-900 shrink-0" />
+        <span className="flex-1 text-maiz-900">
           Instale la app<span className="hidden sm:inline"> para usarla sin internet, como cualquier otra app</span>.
         </span>
-        <Boton className="!h-8 !px-3" onClick={() => (puedeInstalar ? instalar() : setPasosIOS(true))}>
+        <Boton className="!h-10 !px-3" onClick={() => (puedeInstalar ? instalar() : setPasosIOS(true))}>
           Instalar
         </Boton>
-        <BotonIcono icono={X} etiqueta="Ocultar" onClick={ocultar} className="!size-8" />
+        <BotonIcono icono={X} etiqueta="Ocultar" onClick={ocultar} className="!size-10" />
       </div>
       <Modal abierto={pasosIOS} onCerrar={() => setPasosIOS(false)} titulo="Instalar en iPhone">
         <ol className="space-y-4 text-[15px] text-gray-700">
@@ -256,7 +281,7 @@ function AvisoInstalar() {
               Abra esta página en <b>Safari</b>.
             </>,
             <>
-              Toque <b>Compartir</b> <Share className="inline size-4 -mt-1 text-sky-600" /> (abajo en la pantalla).
+              Toque <b>Compartir</b> <Share className="inline size-4 -mt-1 text-anil-700" /> (abajo en la pantalla).
             </>,
             <>
               Toque <b>“Agregar a inicio”</b> y luego <b>“Agregar”</b>.
@@ -266,77 +291,12 @@ function AvisoInstalar() {
             </>,
           ].map((paso, i) => (
             <li key={i} className="flex gap-3">
-              <span className="shrink-0 size-6 rounded-full bg-gray-900 text-white text-xs font-semibold grid place-items-center">{i + 1}</span>
+              <span className="shrink-0 size-6 rounded-full bg-gray-900 text-white text-[13px] font-semibold grid place-items-center">{i + 1}</span>
               <span>{paso}</span>
             </li>
           ))}
         </ol>
       </Modal>
     </div>
-  )
-}
-
-function PedirPin({ abierto, onCerrar }: { abierto: boolean; onCerrar: () => void }) {
-  const { entrarAdmin, entrarConBiometria } = useAdmin()
-  const ajustes = useAjustes()
-  const [pin, setPin] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const conHuella = abierto && !!llaveGuardada()
-
-  const cerrar = () => {
-    setPin('')
-    setError(null)
-    onCerrar()
-  }
-
-  return (
-    <Modal abierto={abierto} onCerrar={cerrar} titulo="Administrador" ancho="max-w-sm">
-      <div className="space-y-4">
-        {conHuella && (
-          <>
-            <Boton
-              grande
-              icono={Fingerprint}
-              className="w-full"
-              onClick={async () => {
-                if (await entrarConBiometria()) cerrar()
-                else setError('No se pudo verificar. Intente de nuevo o use el PIN.')
-              }}
-            >
-              Usar huella o rostro
-            </Boton>
-            <div className="flex items-center gap-3 text-xs text-gray-400">
-              <span className="h-px flex-1 bg-gray-200" />o con PIN<span className="h-px flex-1 bg-gray-200" />
-            </div>
-          </>
-        )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (entrarAdmin(pin)) cerrar()
-            else setError('PIN incorrecto')
-          }}
-          className="space-y-4"
-        >
-          <EntradaDigitos
-            autoFocus={!conHuella}
-            type="password"
-            max={8}
-            placeholder="PIN"
-            valor={pin}
-            onCambio={(v) => {
-              setPin(v)
-              setError(null)
-            }}
-            className="!h-14 text-center text-2xl tracking-[0.5em]"
-          />
-          {error && <p className="text-sm text-red-600 text-center">{error}</p>}
-          {ajustes.pinAdmin === '1234' && <p className="text-xs text-gray-500 text-center">El PIN inicial es 1234. Cámbielo en Ajustes.</p>}
-          <Boton type="submit" className="w-full" grande variante={conHuella ? 'secundario' : 'primario'}>
-            Entrar
-          </Boton>
-        </form>
-      </div>
-    </Modal>
   )
 }

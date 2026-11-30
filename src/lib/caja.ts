@@ -21,10 +21,18 @@ export interface DiaCaja {
   cajaChica: number
   rifa: number
   multas: number
+  /** Multa semanal (cajaChica + rifa) + multas cobradas ese día */
+  multaTotal: number
   intereses: number
+  interesesGrande: number
+  interesesChica: number
   abonos: number
+  abonosGrande: number
+  abonosChica: number
   entra: number
   prestamos: number
+  prestamosGrande: number
+  prestamosChica: number
   salidas: number
   sale: number
   disponible: number // lo que queda en caja al terminar ese día
@@ -54,6 +62,29 @@ function dineroEntregado(d: Datos, idPrestamo: number): number {
   return redondear(Math.max(0, p.monto - saldoAntes))
 }
 
+/** Campos de dinero de un día (para sumar y redondear). */
+export const CAMPOS = [
+  'ahorro',
+  'cajaChica',
+  'rifa',
+  'multas',
+  'intereses',
+  'interesesGrande',
+  'interesesChica',
+  'abonos',
+  'abonosGrande',
+  'abonosChica',
+  'prestamos',
+  'prestamosGrande',
+  'prestamosChica',
+  'salidas',
+] as const
+
+/** Suma de un campo en todos los días del libro. */
+export function totalCampo(c: Caja, k: (typeof CAMPOS)[number] | 'multaTotal'): number {
+  return redondear(c.dias.reduce((s, r) => s + r[k], 0))
+}
+
 export function calcularCaja(d: Datos, a: Ajustes): Caja {
   const fechaSesion = new Map(d.sesiones.map((s) => [s.id!, s.fecha]))
   const reuniones = new Set(d.sesiones.filter((s) => s.estado !== 'cancelada').map((s) => s.fecha))
@@ -61,7 +92,29 @@ export function calcularCaja(d: Datos, a: Ajustes): Caja {
   const dia = (f: FechaISO): DiaCaja => {
     let x = dias.get(f)
     if (!x) {
-      x = { fecha: f, esReunion: reuniones.has(f), ahorro: 0, cajaChica: 0, rifa: 0, multas: 0, intereses: 0, abonos: 0, entra: 0, prestamos: 0, salidas: 0, sale: 0, disponible: 0, detalleSalidas: [] }
+      x = {
+        fecha: f,
+        esReunion: reuniones.has(f),
+        ahorro: 0,
+        cajaChica: 0,
+        rifa: 0,
+        multas: 0,
+        multaTotal: 0,
+        intereses: 0,
+        interesesGrande: 0,
+        interesesChica: 0,
+        abonos: 0,
+        abonosGrande: 0,
+        abonosChica: 0,
+        entra: 0,
+        prestamos: 0,
+        prestamosGrande: 0,
+        prestamosChica: 0,
+        salidas: 0,
+        sale: 0,
+        disponible: 0,
+        detalleSalidas: [],
+      }
       dias.set(f, x)
     }
     return x
@@ -77,16 +130,25 @@ export function calcularCaja(d: Datos, a: Ajustes): Caja {
     r.rifa += x.rifa
   }
   for (const m of d.multas) if (m.pagada && m.fechaPago) dia(m.fechaPago).multas += m.monto
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
   for (const p of d.pagos) {
     const r = dia(p.fecha)
+    const caja = cajaDe.get(p.prestamoId) ?? 'chica'
     r.intereses += p.interes
+    // El último interés de una reestructuración va a caja chica
+    if (p.interesACajaChica || caja === 'chica') r.interesesChica += p.interes
+    else r.interesesGrande += p.interes
     r.abonos += p.abono
+    if (caja === 'chica') r.abonosChica += p.abono
+    else r.abonosGrande += p.abono
   }
   for (const p of d.prestamos) {
     const monto = dineroEntregado(d, p.id!)
     if (!monto) continue
     const r = dia(p.fecha)
     r.prestamos += monto
+    if (p.caja === 'chica') r.prestamosChica += monto
+    else r.prestamosGrande += monto
     r.detalleSalidas.push({ concepto: `Préstamo ${nombreCaja(p.caja)}${p.origenId ? ' (extra en reestructuración)' : ''} · ${nombre(p.libreta)}`, monto, libreta: p.libreta })
   }
   for (const s of d.salidas) {
@@ -99,7 +161,8 @@ export function calcularCaja(d: Datos, a: Ajustes): Caja {
   let acumulado = saldoInicial
   const lista = [...dias.values()].sort((x, y) => x.fecha.localeCompare(y.fecha))
   for (const r of lista) {
-    for (const k of ['ahorro', 'cajaChica', 'rifa', 'multas', 'intereses', 'abonos', 'prestamos', 'salidas'] as const) r[k] = redondear(r[k])
+    for (const k of CAMPOS) r[k] = redondear(r[k])
+    r.multaTotal = redondear(r.cajaChica + r.rifa + r.multas)
     r.entra = redondear(r.ahorro + r.cajaChica + r.rifa + r.multas + r.intereses + r.abonos)
     r.sale = redondear(r.prestamos + r.salidas)
     acumulado = redondear(acumulado + r.entra - r.sale)

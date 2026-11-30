@@ -3,11 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { useAdmin } from '../lib/contexto'
 import { validarMonto } from '../lib/validar'
-import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta } from '../db'
-import { fechaCorta, fechaMedia, horaActual, hoyISO, q, redondear, sumar } from '../lib/formato'
+import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta, selloCobro } from '../db'
+import { fechaCorta, fechaMedia, horaMas1, hoyISO, q, redondear, sumar } from '../lib/formato'
+import { useReloj } from '../lib/hooks'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, BotonIcono, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
-import { ArrowUpRight, Check, CircleAlert, Clock, HandCoins, History, Phone, PiggyBank, X } from 'lucide-react'
+import { HILO_CAJA, InsigniaCaja, NOMBRE_CAJA } from './Cajas'
+import { ArrowUpRight, Check, CircleAlert, Clock, History, Lock, Phone, PiggyBank, X } from 'lucide-react'
 
 /** Multas que se generan en el mismo registro del día (se recalculan al guardar). */
 const AUTO: TipoMulta[] = ['tarde', 'sin_libreta', 'perdida_libreta', 'no_ahorro', 'no_asistio']
@@ -52,9 +54,17 @@ function Formulario({
   const { esAdmin } = useAdmin()
   const sid = sesion.id!
   const esHoy = sesion.fecha === hoyISO()
-  const hora = existente?.hora ?? (esHoy ? horaActual() : '')
-  const autoTarde = esHoy && hora > ajustes.horaLimite
-  const fueraDeHorario = esHoy && !existente && hora > ajustes.horaCierre
+  // Hora de llegada: se pone sola con el reloj (y avanza mientras el cobro está abierto) hasta que se cambie a mano.
+  // Al guardar queda la hora de ese momento. De ella sale si llegó tarde (desde el minuto siguiente a la hora límite).
+  const reloj = useReloj()
+  const [horaManual, setHoraManual] = useState<string | null>(existente ? existente.hora : null)
+  const hora = horaManual ?? `${String(reloj.getHours()).padStart(2, '0')}:${String(reloj.getMinutes()).padStart(2, '0')}`
+  // En una reunión de otra fecha la hora del reloj no dice nada: solo cuenta si se escribe a mano
+  const horaCuenta = esHoy || horaManual != null
+  const esTarde = (h: string) => !!h && h > ajustes.horaLimite
+  const autoTarde = horaCuenta && esTarde(hora)
+  // Después de la hora de cierre ya no se admiten más ahorrantes (solo correcciones)
+  const fueraDeHorario = !existente && horaCuenta && hora > ajustes.horaCierre
 
   const multasHoyAuto = multas.filter((m) => esAuto(m, sid))
   const pendientes = multas.filter((m) => !m.pagada && !esAuto(m, sid))
@@ -71,9 +81,14 @@ function Formulario({
 
   // ---- Estado del formulario ----
   const [ahorro, setAhorro] = useState<number | ''>(existente?.ahorro ?? '')
-  const [caja, setCaja] = useState(existente ? existente.cajaChica > 0 : true)
-  const [rifa, setRifa] = useState(existente ? existente.rifa > 0 : true)
-  const [tarde, setTarde] = useState(existente?.tarde ?? autoTarde)
+  // Multa semanal (antes "caja chica" + "rifa"): se cobra a todos los que llegan
+  // "Llegó tarde" sigue a la hora, salvo que se marque o desmarque a mano
+  const [tardeManual, setTardeManual] = useState<boolean | null>(existente ? existente.tarde : null)
+  const tarde = tardeManual ?? autoTarde
+  const cambiarHora = (h: string) => {
+    setHoraManual(h)
+    setTardeManual(null)
+  }
   const [sinLibreta, setSinLibreta] = useState(tiene('sin_libreta'))
   const [perdida, setPerdida] = useState(tiene('perdida_libreta'))
   // Opcional: viene desmarcada, se marca solo si se decide cobrar
@@ -110,9 +125,12 @@ function Formulario({
   const totalMultasHoy = sumar(multasNuevas, (m) => m.monto)
   const totalPend = sumar(pendientes.filter((m) => cobrarPend.has(m.id!)), (m) => m.monto)
   const totalPrest = sumar(Object.values(pagoP), (v) => (Number(v.interes) || 0) + (Number(v.abono) || 0))
-  const montoCaja = caja ? ajustes.cuotaCajaChica : 0
-  const montoRifa = rifa ? ajustes.cuotaRifa : 0
-  const total = redondear(ahorroN + montoCaja + montoRifa + (pagarHoy ? totalMultasHoy : 0) + totalPend + totalPrest)
+  // La multa semanal la pagan todos los que llegan: no se puede quitar
+  const montoCaja = ajustes.cuotaCajaChica
+  const montoRifa = ajustes.cuotaRifa
+  const montoCuota = redondear(montoCaja + montoRifa)
+  const multaHoy = redondear(montoCuota + totalMultasHoy)
+  const total = redondear(ahorroN + montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend + totalPrest)
   const fueraDeRango = ahorroN > 0 && (ahorroN < ajustes.ahorroMin || ahorroN > ajustes.ahorroMax)
 
   const rapidos = [...new Set([ultimoAhorro, 30, 50, 75, 100, 150, 200].filter((x): x is number => !!x))]
@@ -127,6 +145,8 @@ function Formulario({
 
     // ---- Validaciones ----
     if (sesion.estado === 'cerrada' && !esAdmin) return fallar('Este día ya se cerró. Solo el administrador puede hacer cambios.')
+    if (fueraDeHorario && !esAdmin) return fallar(`El cobro terminó a las ${ajustes.horaCierre}. Ya no se admiten más ahorrantes; solo el administrador puede registrar a alguien fuera de horario.`)
+    if (hora && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) return fallar('Revise la hora de llegada.')
     if (ahorro === '') return fallar('Escriba cuánto ahorra hoy, o toque “No ahorró”.')
     const errAhorro = validarMonto(ahorro, 'el ahorro', { max: 10000 })
     if (errAhorro) return fallar(errAhorro)
@@ -144,7 +164,7 @@ function Formulario({
       !persona.activo && `${persona.nombre} está marcado como RETIRADO.`,
       sesion.fecha > hoyISO() && `Esta reunión es del ${fechaCorta(sesion.fecha)} y todavía no ha llegado.`,
       fueraDeRango && `El ahorro (${q(ahorroN)}) está fuera de la cuota de ${q(ajustes.ahorroMin)} a ${q(ajustes.ahorroMax)}.`,
-      fueraDeHorario && `Ya pasó la hora de cierre (${ajustes.horaCierre}).`,
+      fueraDeHorario && `Llegó a las ${hora}, después del cierre del cobro (${ajustes.horaCierre}).`,
     ].filter(Boolean)
     if (dudas.length && !confirm(`${dudas.join('\n')}\n\n¿Desea guardar de todos modos?`)) return
 
@@ -179,7 +199,7 @@ function Formulario({
 
         // Multas pendientes que paga hoy
         for (const m of pendientes) {
-          if (cobrarPend.has(m.id!)) await db.multas.update(m.id!, { pagada: true, sesionPagoId: sid, fechaPago: sesion.fecha })
+          if (cobrarPend.has(m.id!)) await db.multas.update(m.id!, { pagada: true, sesionPagoId: sid, fechaPago: sesion.fecha, ...selloCobro() })
         }
 
         // Pagos de préstamos
@@ -207,18 +227,17 @@ function Formulario({
       // ---- Historial ----
       const partes = [
         `ahorro ${q(ahorroN)}`,
-        montoCaja && `caja chica ${q(montoCaja)}`,
-        montoRifa && `rifa ${q(montoRifa)}`,
+        montoCuota && `multa semanal ${q(montoCuota)}`,
         multasNuevas.length && `multas de hoy ${q(totalMultasHoy)}${pagarHoy ? '' : ' (pendientes)'}`,
         totalPend && `multas atrasadas ${q(totalPend)}`,
         ...activos.flatMap((p) => {
           const v = pagoP[p.id!]
           const i = Number(v?.interes) || 0
           const a = Number(v?.abono) || 0
-          return i || a ? [`préstamo ${nombreCaja(p.caja)}: interés ${q(i)}, abono ${q(a)}`] : []
+          return i || a ? [`${nombreCaja(p.caja)}: interés ${q(i)}, abono ${q(a)}`] : []
         }),
       ].filter(Boolean)
-      const antes = existente ? ` (antes: ahorro ${q(existente.ahorro)}, caja ${q(existente.cajaChica)}, rifa ${q(existente.rifa)})` : ''
+      const antes = existente ? ` (antes: ahorro ${q(existente.ahorro)}, multa semanal ${q(existente.cajaChica + existente.rifa)})` : ''
       await anotar(existente ? 'correccion' : 'llegada', `${persona.nombre} · ${fechaCorta(sesion.fecha)}: ${partes.join(', ')}${antes}`, {
         libreta: persona.libreta,
         monto: total,
@@ -237,9 +256,12 @@ function Formulario({
   // En computadora el cursor va directo al ahorro; en celular no, para que se vea primero quién es
   const conTeclado = typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
   const multasPendTotal = sumar(pendientes, (m) => m.monto)
+  // Atajos bajo los campos de préstamo: botones compactos, fáciles de tocar
+  const atajo = (colores: string) =>
+    `inline-flex h-9 items-center rounded-md border px-3 text-[14px] font-medium tabular-nums transition-colors cursor-pointer ${colores}`
   const chip = (activo: boolean) =>
-    `h-11 min-w-[4.5rem] rounded-lg border px-3 text-[15px] font-medium tabular-nums transition-colors cursor-pointer ${
-      activo ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-gray-200 bg-white text-gray-800 hover:border-gray-300 hover:bg-gray-50'
+    `h-11 min-w-[4.5rem] rounded-md border px-3 text-[15px] font-medium tabular-nums transition-colors cursor-pointer ${
+      activo ? 'border-anil-700 bg-anil-700 text-white' : 'border-gray-200 bg-white text-gray-800 hover:border-gray-300 hover:bg-gray-50'
     }`
 
   return (
@@ -247,25 +269,16 @@ function Formulario({
       {/* Quién es */}
       <Tarjeta>
         <div className="flex items-start gap-4">
-          <div className="grid size-14 shrink-0 place-items-center rounded-xl bg-emerald-50 ring-1 ring-emerald-600/15">
-            <div className="text-center leading-none">
-              <div className="text-[10px] font-medium uppercase tracking-wide text-emerald-700/70">Libreta</div>
-              <div className="mt-0.5 text-xl font-semibold tabular-nums text-emerald-800">{persona.libreta}</div>
-            </div>
+          <div className="angosta grid h-14 min-w-14 shrink-0 place-items-center rounded-sm bg-grana-700 px-2 text-[30px] font-bold tabular-nums text-white" title="Número de libreta">
+            {persona.libreta}
           </div>
           <div className="flex-1 min-w-0 pt-0.5">
-            <h2 className="text-xl font-semibold tracking-tight text-gray-900 truncate">{persona.nombre}</h2>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-gray-500">
+            <h2 className="angosta text-[28px] font-bold leading-tight text-gray-900 truncate">{persona.nombre}</h2>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-[15px] text-gray-500">
               {persona.telefono && (
                 <span className="inline-flex items-center gap-1.5">
                   <Phone className="size-3.5" />
                   {persona.telefono}
-                </span>
-              )}
-              {hora && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="size-3.5" />
-                  Llegó {hora}
                 </span>
               )}
               {!persona.activo && <Insignia color="rojo">Retirado</Insignia>}
@@ -273,27 +286,57 @@ function Formulario({
           </div>
           <BotonIcono icono={X} etiqueta="Cerrar" onClick={() => onListo()} className="-mr-2 -mt-1" />
         </div>
-        <div className="mt-5 grid grid-cols-3 divide-x divide-gray-100 rounded-lg bg-gray-50 py-3 text-center">
+        <div className="mt-5 grid grid-cols-3 divide-x divide-gray-100 rounded-md bg-gray-50 py-3 text-center">
           <div>
-            <div className="text-xs text-gray-500">Ahorrado</div>
+            <div className="text-[13px] text-gray-500">Ahorrado</div>
             <div className="mt-0.5 font-semibold tabular-nums text-gray-900">{q(totalAhorrado)}</div>
           </div>
           <div>
-            <div className="text-xs text-gray-500">Debe</div>
-            <div className={`mt-0.5 font-semibold tabular-nums ${deuda ? 'text-amber-700' : 'text-gray-300'}`}>{q(deuda)}</div>
+            <div className="text-[13px] text-gray-500">Debe</div>
+            <div className={`mt-0.5 font-semibold tabular-nums ${deuda ? 'text-maiz-700' : 'text-gray-500'}`}>{q(deuda)}</div>
           </div>
           <div>
-            <div className="text-xs text-gray-500">Multas pend.</div>
-            <div className={`mt-0.5 font-semibold tabular-nums ${multasPendTotal ? 'text-red-600' : 'text-gray-300'}`}>{q(multasPendTotal)}</div>
+            <div className="text-[13px] text-gray-600">Multas por pagar</div>
+            <div className={`mt-0.5 font-semibold tabular-nums ${multasPendTotal ? 'text-grana-700' : 'text-gray-500'}`}>{q(multasPendTotal)}</div>
           </div>
         </div>
-        <Link to={`/libreta/${persona.libreta}`} className="mt-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900">
-          Ver libreta completa <ArrowUpRight className="size-3.5" />
-        </Link>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="inline-flex items-center gap-2 text-[15px] text-gray-600">
+            <Clock className="size-4 text-gray-500" />
+            Llegó a las
+            <input
+              type="time"
+              value={hora}
+              onChange={(e) => cambiarHora(e.target.value)}
+              className="h-11 rounded-md border border-gray-300 bg-white px-2 text-[16px] font-semibold tabular-nums text-gray-900 outline-none focus:border-anil-600 focus:ring-2 focus:ring-anil-600/15"
+              aria-label="Hora de llegada"
+            />
+          </label>
+          {!horaCuenta ? (
+            <span className="text-[13px] text-gray-600">Reunión de otra fecha: corrija la hora si llegó tarde</span>
+          ) : (
+            hora &&
+            (fueraDeHorario ? (
+              <Insignia color="rojo">Después del cierre ({ajustes.horaCierre})</Insignia>
+            ) : autoTarde ? (
+              <Insignia color="amarillo">Tarde · desde las {horaMas1(ajustes.horaLimite)}</Insignia>
+            ) : (
+              <Insignia color="azul">A tiempo</Insignia>
+            ))
+          )}
+          <Link to={`/libreta/${persona.libreta}`} className="ml-auto inline-flex items-center gap-1 text-[15px] text-gray-500 hover:text-gray-900">
+            Ver libreta <ArrowUpRight className="size-3.5" />
+          </Link>
+        </div>
       </Tarjeta>
 
       {existente && <Aviso tipo="info">Ya se registró hoy{existente.hora ? ` a las ${existente.hora}` : ''}. Puede corregir los datos y guardar de nuevo.</Aviso>}
-      {fueraDeHorario && <Aviso tipo="alerta">Ya pasó la hora de cierre ({ajustes.horaCierre}). Según el reglamento no se aceptan ahorros fuera de horario.</Aviso>}
+      {fueraDeHorario && (
+        <Aviso tipo={esAdmin ? 'alerta' : 'error'}>
+          <b>El cobro terminó a las {ajustes.horaCierre}.</b> Ya no se admiten más ahorrantes.
+          {esAdmin ? ' Como administrador puede registrarlo de todos modos.' : ' Solo el administrador puede registrarlo fuera de horario.'}
+        </Aviso>
+      )}
 
       {/* Primero lo que debe, luego el ahorro, al final las multas de hoy */}
       {/* Multas pendientes */}
@@ -316,8 +359,8 @@ function Formulario({
               </Casilla>
             ))}
             {pagadasAqui.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 px-1 text-sm text-gray-500">
-                <Check className="size-4 text-emerald-600" />
+              <div key={m.id} className="flex items-center gap-2 px-1 text-[15px] text-gray-500">
+                <Check className="size-4 text-anil-600" />
                 <span className="flex-1">{m.descripcion} · pagada hoy</span>
                 <span className="tabular-nums">{q(m.monto)}</span>
               </div>
@@ -335,54 +378,69 @@ function Formulario({
         return (
           <Tarjeta
             key={p.id}
-            icono={HandCoins}
-            titulo={`${nombreCaja(p.caja)} · ${ordinal(numeroDe(p))} préstamo`}
-            accion={est.atrasado ? <Insignia color="rojo">Interés atrasado</Insignia> : est.plazoVencido ? <Insignia color="amarillo">Plazo vencido</Insignia> : null}
+            className={`border-t-4 ${HILO_CAJA[p.caja].borde}`}
+            titulo={
+              <span className="flex flex-wrap items-center gap-2">
+                Pago de préstamo
+                <InsigniaCaja caja={p.caja} />
+                <span className="text-[14px] font-normal text-gray-600">{ordinal(numeroDe(p)).toLowerCase()} · interés y abono</span>
+              </span>
+            }
+            accion={est.atrasado ? <Insignia color="rojo">Interés doble</Insignia> : est.plazoVencido ? <Insignia color="amarillo">Plazo vencido</Insignia> : null}
           >
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
               <Dato etiqueta="Prestado" valor={q(p.monto)} />
-              <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-amber-700" />
+              <Dato etiqueta="Debe" valor={q(est.saldo)} color="text-maiz-700" />
               <Dato etiqueta={`Interés ${p.tasaMensual}% al mes`} valor={q(est.interesMes)} />
               <Dato
                 etiqueta={est.atrasado ? 'Debía pagar el' : 'Próximo pago'}
                 valor={fechaCorta(est.proximaReunion)}
-                color={est.atrasado ? 'text-red-600' : est.proximaReunion <= sesion.fecha ? 'text-emerald-700' : undefined}
+                color={est.atrasado ? 'text-grana-700' : est.proximaReunion <= sesion.fecha ? 'text-anil-700' : undefined}
               />
             </div>
             {est.atrasado && (
               <div className="mb-4">
-                <Aviso tipo="error">No pagó el interés a tiempo: según el reglamento se cobra doble ({q(est.interesSugerido)}).</Aviso>
+                <Aviso tipo="error">
+                  <b>Se le pasó la fecha de pago ({fechaCorta(est.proximaReunion)}).</b> Según el reglamento paga interés doble de {NOMBRE_CAJA[p.caja]}: {q(est.interesMes)} × 2 = <b>{q(est.interesSugerido)}</b>.
+                </Aviso>
               </div>
             )}
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1.5">Interés que paga hoy</span>
+                <span className="block text-[15px] font-medium text-gray-700 mb-1.5">Interés {NOMBRE_CAJA[p.caja]}</span>
                 <EntradaQ valor={v.interes} onCambio={(x) => set('interes', x)} placeholder="0.00" />
-                <div className="flex gap-3 mt-1.5">
-                  <button type="button" onClick={() => set('interes', est.interesMes)} className="text-xs font-medium text-emerald-700 hover:underline cursor-pointer">
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button type="button" onClick={() => set('interes', est.interesMes)} className={atajo('text-anil-800 border-anil-200 bg-anil-50 hover:bg-anil-100')}>
                     Normal {q(est.interesMes)}
                   </button>
                   {est.atrasado && (
-                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className="text-xs font-medium text-red-600 hover:underline cursor-pointer">
+                    <button type="button" onClick={() => set('interes', est.interesSugerido)} className={atajo('text-grana-800 border-grana-100 bg-grana-50 hover:bg-grana-100')}>
                       Doble {q(est.interesSugerido)}
                     </button>
                   )}
                 </div>
               </div>
               <div>
-                <span className="block text-sm font-medium text-gray-700 mb-1.5">Abono al préstamo</span>
+                <span className="block text-[15px] font-medium text-gray-700 mb-1.5">Abono a {NOMBRE_CAJA[p.caja]}</span>
                 <EntradaQ valor={v.abono} onCambio={(x) => set('abono', x)} placeholder="0.00" />
-                <button type="button" onClick={() => set('abono', est.saldo)} className="text-xs font-medium text-emerald-700 hover:underline mt-1.5 cursor-pointer">
+                <button type="button" onClick={() => set('abono', est.saldo)} className={`${atajo('text-anil-800 border-anil-200 bg-anil-50 hover:bg-anil-100')} mt-2`}>
                   Pagar todo {q(est.saldo)}
                 </button>
               </div>
             </div>
             {hoyPagos.length > 0 && (
-              <p className="text-sm text-gray-500 mt-4">Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}</p>
+              <p className="text-[15px] text-gray-500 mt-4">Ya registrado hoy: {hoyPagos.map((x) => `interés ${q(x.interes)}, abono ${q(x.abono)}`).join(' · ')}</p>
             )}
           </Tarjeta>
         )
       })}
+
+      {activos.length === 0 && (
+        <div className="flex items-center gap-3 rounded-md border border-dashed border-gray-300 bg-white px-4 py-3 text-[15px] text-gray-600">
+          <span className="font-semibold text-gray-800">Préstamos</span>
+          <span className="flex-1">No tiene préstamos activos: no paga interés ni abono hoy.</span>
+        </div>
+      )}
 
       {/* Ahorro */}
       <Tarjeta titulo="Ahorro de hoy" icono={PiggyBank}>
@@ -399,42 +457,62 @@ function Formulario({
         </div>
         <EntradaQ valor={ahorro} onCambio={setAhorro} placeholder="Otra cantidad" className="max-w-xs" grande autoFocus={conTeclado} />
         {fueraDeRango && (
-          <p className="text-sm text-amber-700 mt-2">
+          <p className="text-[15px] text-maiz-700 mt-2">
             La cuota semanal es de {q(ajustes.ahorroMin)} a {q(ajustes.ahorroMax)}.
           </p>
         )}
-        <div className="grid sm:grid-cols-2 gap-2 mt-4">
-          <Casilla marcado={caja} onCambio={setCaja} detalle={q(ajustes.cuotaCajaChica)}>
-            Caja chica
-          </Casilla>
-          <Casilla marcado={rifa} onCambio={setRifa} detalle={q(ajustes.cuotaRifa)}>
-            Rifa
-          </Casilla>
-        </div>
       </Tarjeta>
 
-      {/* Multas de hoy */}
-      <Tarjeta titulo="Multas de hoy" icono={CircleAlert}>
-        <div className="grid sm:grid-cols-2 gap-2">
-          <Casilla marcado={tarde} onCambio={setTarde} detalle={q(ajustes.multas.tarde)}>
-            Llegó tarde {autoTarde && <span className="text-xs text-amber-700">· después de {ajustes.horaLimite}</span>}
-          </Casilla>
-          <Casilla marcado={sinLibreta} onCambio={setSinLibreta} detalle={q(ajustes.multas.sin_libreta)}>
-            No trajo libreta
-          </Casilla>
-          {ahorroN === 0 && (
-            <Casilla marcado={multaNoAhorro} onCambio={setMultaNoAhorro} detalle={q(ajustes.multas.no_ahorro)}>
-              No ahorró <span className="text-xs text-gray-400">· opcional</span>
-            </Casilla>
-          )}
-          <Casilla marcado={perdida} onCambio={setPerdida} detalle={q(ajustes.multas.perdida_libreta)}>
-            Perdió o repone libreta
+      {/* Multa de hoy: la semanal + las del día (llegar tarde, sin libreta…) */}
+      <Tarjeta
+        titulo="Multa de hoy"
+        icono={CircleAlert}
+        accion={
+          <span className="angosta text-[24px] font-bold tabular-nums text-gray-900" aria-label={`Multa de hoy ${q(multaHoy)}`}>
+            {q(multaHoy)}
+          </span>
+        }
+      >
+        {/* Fija: la pagan todos. Lo único que se suma es llegar tarde (y las otras si aplican). */}
+        <div className="flex items-center gap-3 rounded-md border border-gray-900 bg-white px-3.5 py-3">
+          <Lock className="size-[18px] shrink-0 text-gray-700" aria-hidden />
+          <span className="flex-1 text-[16px] text-gray-900">
+            Multa semanal <span className="text-[13px] text-gray-600">· la pagan todos</span>
+          </span>
+          <span className="text-[15px] font-semibold tabular-nums text-gray-900">{q(montoCuota)}</span>
+        </div>
+        <div className="mt-2">
+          <Casilla marcado={tarde} onCambio={setTardeManual} detalle={`+ ${q(ajustes.multas.tarde)}`}>
+            Llegó tarde{' '}
+            <span className="text-[13px] text-gray-500">
+              · desde las {horaMas1(ajustes.horaLimite)}
+              {horaCuenta ? (autoTarde ? ` · llegó ${hora}` : ` · llegó ${hora}, a tiempo`) : ' · se marca solo con la hora'}
+            </span>
           </Casilla>
         </div>
+        <p className="mt-4 mb-2 text-[14px] font-medium text-gray-700">Otras multas, solo si aplican</p>
+        <div className="grid sm:grid-cols-2 gap-2">
+          <Casilla marcado={sinLibreta} onCambio={setSinLibreta} detalle={`+ ${q(ajustes.multas.sin_libreta)}`}>
+            No trajo libreta
+          </Casilla>
+          <Casilla marcado={perdida} onCambio={setPerdida} detalle={`+ ${q(ajustes.multas.perdida_libreta)}`}>
+            Perdió o repone libreta
+          </Casilla>
+          {ahorroN === 0 && (
+            <Casilla marcado={multaNoAhorro} onCambio={setMultaNoAhorro} detalle={`+ ${q(ajustes.multas.no_ahorro)}`}>
+              No ahorró <span className="text-[13px] text-gray-500">· opcional</span>
+            </Casilla>
+          )}
+        </div>
+        <p className="mt-4 border-t border-gray-100 pt-3 text-[14px] text-gray-700">
+          {[`Semanal ${q(montoCuota)}`, ...multasNuevas.map((m) => `${NOMBRE_MULTA[m.tipo].toLowerCase()} ${q(m.monto)}`)].join(' + ')}
+          {' = '}
+          <b className="font-semibold text-gray-900">{q(multaHoy)}</b>
+        </p>
         {multasNuevas.length > 0 && (
-          <label className="flex items-center gap-2 mt-4 text-sm text-gray-600">
-            <input type="checkbox" checked={pagarHoy} onChange={(e) => setPagarHoy(e.target.checked)} className="size-4 accent-emerald-700" />
-            Las paga hoy ({q(totalMultasHoy)}). Si no, quedan pendientes.
+          <label className="flex min-h-11 items-center gap-3 mt-3 cursor-pointer text-[15px] text-gray-700">
+            <input type="checkbox" checked={pagarHoy} onChange={(e) => setPagarHoy(e.target.checked)} className="size-5 shrink-0 accent-anil-700" />
+            Paga hoy las multas extra ({q(totalMultasHoy)}). Si no, quedan pendientes. La semanal se paga siempre.
           </label>
         )}
       </Tarjeta>
@@ -443,13 +521,35 @@ function Formulario({
 
       {/* Total y guardar */}
       <div className="sticky sobre-nav z-10">
-        <div className="flex items-center gap-3 rounded-xl bg-gray-900 p-3 pl-5 text-white shadow-lg shadow-gray-900/10">
+        <div className="flex items-center gap-3 rounded-md bg-anil-900 p-3 pl-5 text-white shadow-[0_10px_30px_-10px_rgba(27,26,65,0.6)]">
           <div className="flex-1 min-w-0">
-            <div className="text-xs text-gray-400">Total a recibir</div>
-            <div className="text-2xl sm:text-3xl font-semibold tabular-nums tracking-tight">{q(total)}</div>
+            <div className="text-[14px] text-anil-200">Total a recibir</div>
+            <div className="angosta text-[34px] font-bold leading-none tabular-nums">{q(total)}</div>
+            <div className="mt-1 truncate text-[12px] text-anil-200">
+              {[
+                ahorroN > 0 && `Ahorro ${q(ahorroN)}`,
+                montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend > 0 && `Multas ${q(montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend)}`,
+                ...(['grande', 'chica'] as const).map((c) => {
+                  const v = sumar(
+                    activos.filter((p) => p.caja === c),
+                    (p) => (Number(pagoP[p.id!]?.interes) || 0) + (Number(pagoP[p.id!]?.abono) || 0),
+                  )
+                  return v > 0 && `${NOMBRE_CAJA[c]} ${q(v)}`
+                }),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
           </div>
-          <button type="button" onClick={() => onListo()} className="hidden sm:block h-12 rounded-lg px-4 text-sm font-medium text-gray-300 hover:bg-white/10 hover:text-white cursor-pointer">
-            Cancelar
+          {/* En el celular solo el ✕ (el texto no cabe junto al total); desde 640px dice "Cancelar" */}
+          <button
+            type="button"
+            onClick={() => onListo()}
+            aria-label="Cancelar"
+            className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-md text-[15px] font-medium text-anil-200 hover:bg-white/10 hover:text-white sm:w-auto sm:px-4"
+          >
+            <X className="size-5 sm:hidden" aria-hidden />
+            <span className="hidden sm:inline">Cancelar</span>
           </button>
           <Boton type="submit" grande icono={Check} variante="secundario" className="!border-0" cargando={guardando}>
             {existente ? 'Guardar cambios' : 'Guardar'}

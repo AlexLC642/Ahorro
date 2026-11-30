@@ -1,5 +1,5 @@
 import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type FechaISO, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Salida, type Sesion } from '../db'
-import { deISO, fechaCorta, redondear, sumar } from './formato'
+import { deISO, fechaCorta, q, redondear, sumar } from './formato'
 import { nombreCaja } from './prestamos'
 
 /**
@@ -83,10 +83,11 @@ function indices(d: Datos) {
 }
 
 /** Lo que una persona debe de préstamos en una fecha dada. */
-function deudaAl(d: Datos, ix: ReturnType<typeof indices>, libreta: number | null, hasta: FechaISO): number {
+function deudaAl(d: Datos, ix: ReturnType<typeof indices>, libreta: number | null, hasta: FechaISO, caja?: Prestamo['caja']): number {
   let total = 0
   for (const p of d.prestamos) {
     if (libreta != null && p.libreta !== libreta) continue
+    if (caja && p.caja !== caja) continue
     if (p.fecha > hasta) continue
     const cerrado = ix.cerradoEl.get(p.id!)
     if (cerrado && cerrado <= hasta) continue
@@ -103,42 +104,91 @@ const enRango = (f: FechaISO | undefined, desde: FechaISO, hasta: FechaISO) => !
 
 // ---------- Listado semanal ----------
 
+/** Monto por caja: la Caja Grande y la Caja Chica se llevan siempre por separado. */
+export interface PorCaja {
+  grande: number
+  chica: number
+}
+
 export interface FilaListado {
   persona: Persona
   vino: boolean
   hora: string
   tarde: boolean
   ahorro: number
-  prestamos: number
-  intereses: number
-  abono: number
-  cajaChica: number
-  rifa: number
+  /** Multa semanal (antes caja chica + rifa) */
+  cuota: number
+  /** Multas cobradas en la reunión (tarde, sin libreta, atrasadas…) */
+  multas: number
+  /** cuota + multas: la columna "Multa" del listado */
   multa: number
+  prestamo: PorCaja
+  interes: PorCaja
+  abono: PorCaja
+  /** Lo que entregó en total ese día */
+  total: number
+}
+
+type Indices = ReturnType<typeof indices>
+/** El interés va a Caja Chica si el préstamo es de caja chica o si es el último interés de una reestructuración. */
+const esPagoChica = (ix: Indices, x: PagoPrestamo) => !!x.interesACajaChica || ix.prestamo.get(x.prestamoId)?.caja === 'chica'
+const cajaDePago = (ix: Indices, x: PagoPrestamo): Prestamo['caja'] => ix.prestamo.get(x.prestamoId)?.caja ?? 'chica'
+
+/** Intereses y abonos separados por caja. */
+function porCaja(ix: Indices, pagos: PagoPrestamo[]): { interes: PorCaja; abono: PorCaja } {
+  const interes = { grande: 0, chica: 0 }
+  const abono = { grande: 0, chica: 0 }
+  for (const x of pagos) {
+    interes[esPagoChica(ix, x) ? 'chica' : 'grande'] += x.interes
+    abono[cajaDePago(ix, x)] += x.abono
+  }
+  return {
+    interes: { grande: redondear(interes.grande), chica: redondear(interes.chica) },
+    abono: { grande: redondear(abono.grande), chica: redondear(abono.chica) },
+  }
+}
+
+function prestadoPorCaja(prestamos: Prestamo[]): PorCaja {
+  return {
+    grande: sumar(
+      prestamos.filter((x) => x.caja === 'grande'),
+      (x) => x.monto,
+    ),
+    chica: sumar(
+      prestamos.filter((x) => x.caja === 'chica'),
+      (x) => x.monto,
+    ),
+  }
 }
 
 export function listadoSemana(d: Datos, sesion: Sesion): FilaListado[] {
+  const ix = indices(d)
   return d.personas
     .map((p) => {
       const a = d.asistencias.find((x) => x.sesionId === sesion.id && x.libreta === p.libreta)
       const pg = d.pagos.filter((x) => x.sesionId === sesion.id && x.libreta === p.libreta)
       const prest = d.prestamos.filter((x) => x.libreta === p.libreta && x.fecha === sesion.fecha && !x.origenId)
       const mul = d.multas.filter((x) => x.sesionPagoId === sesion.id && x.libreta === p.libreta && x.pagada)
+      const cuota = redondear((a?.cajaChica ?? 0) + (a?.rifa ?? 0))
+      const multas = sumar(mul, (x) => x.monto)
+      const { interes, abono } = porCaja(ix, pg)
+      const ahorro = a?.ahorro ?? 0
       return {
         persona: p,
         vino: !!a,
         hora: a?.hora ?? '',
         tarde: !!a?.tarde,
-        ahorro: a?.ahorro ?? 0,
-        prestamos: sumar(prest, (x) => x.monto),
-        intereses: sumar(pg, (x) => x.interes),
-        abono: sumar(pg, (x) => x.abono),
-        cajaChica: a?.cajaChica ?? 0,
-        rifa: a?.rifa ?? 0,
-        multa: sumar(mul, (x) => x.monto),
+        ahorro,
+        cuota,
+        multas,
+        multa: redondear(cuota + multas),
+        prestamo: prestadoPorCaja(prest),
+        interes,
+        abono,
+        total: redondear(ahorro + cuota + multas + interes.grande + interes.chica + abono.grande + abono.chica),
       }
     })
-    .filter((f) => f.persona.activo || f.vino || f.intereses || f.abono || f.multa)
+    .filter((f) => f.persona.activo || f.vino || f.total || f.prestamo.grande || f.prestamo.chica)
 }
 
 // ---------- Resumen por periodo (mes o ciclo completo) ----------
@@ -150,12 +200,18 @@ export interface FilaPeriodo {
   ahorroAcumulado: number
   cajaChica: number
   rifa: number
+  /** Multa semanal pagada en el periodo (cajaChica + rifa) */
+  cuota: number
   multasPagadas: number
   multasPendientes: number
   intereses: number
   abonos: number
   prestado: number
   debe: number
+  interes: PorCaja
+  abono: PorCaja
+  prestadoCaja: PorCaja
+  debeCaja: PorCaja
 }
 
 export interface ResumenPeriodo {
@@ -171,7 +227,11 @@ export interface ResumenPeriodo {
     interesesChica: number
     interesesGrande: number
     abonos: number
+    abonosChica: number
+    abonosGrande: number
     prestado: number
+    prestadoChica: number
+    prestadoGrande: number
     recibido: number
   }
   acumulado: {
@@ -182,9 +242,11 @@ export interface ResumenPeriodo {
     interesesChica: number
     interesesGrande: number
     porCobrar: number
+    porCobrarChica: number
+    porCobrarGrande: number
   }
   detallePrestamos: { fecha: FechaISO; libreta: number; nombre: string; caja: string; monto: number; tasa: number; plazo: number; nota: string }[]
-  detallePagos: { fecha: FechaISO; libreta: number; nombre: string; caja: string; interes: number; abono: number; saldo: number; nota: string }[]
+  detallePagos: { fecha: FechaISO; libreta: number; nombre: string; caja: string; interes: number; abono: number; saldo: number; nota: string; doble: boolean }[]
   detalleMultas: { fecha: FechaISO; libreta: number; nombre: string; descripcion: string; monto: number; estado: string }[]
 }
 
@@ -193,7 +255,7 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
   const { desde, hasta } = periodo
   const fechaAsis = (a: Asistencia) => ix.fechaSesion.get(a.sesionId) ?? ''
   const fechaMulta = (m: Multa) => ix.fechaSesion.get(m.sesionId) ?? m.fechaPago ?? ''
-  const esChica = (x: PagoPrestamo) => x.interesACajaChica || ix.prestamo.get(x.prestamoId)?.caja === 'chica'
+  const esChica = (x: PagoPrestamo) => esPagoChica(ix, x)
   const nombre = (l: number) => ix.persona.get(l)?.nombre ?? `Libreta ${l}`
 
   const asisP = d.asistencias.filter((a) => enRango(fechaAsis(a), desde, hasta))
@@ -207,6 +269,10 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
     .map((p) => {
       const l = p.libreta
       const mias = asisP.filter((a) => a.libreta === l)
+      const misPagos = pagosP.filter((x) => x.libreta === l)
+      const misPrest = prestP.filter((x) => x.libreta === l && !x.origenId)
+      const { interes, abono } = porCaja(ix, misPagos)
+      const debeCaja = { grande: deudaAl(d, ix, l, hasta, 'grande'), chica: deudaAl(d, ix, l, hasta, 'chica') }
       return {
         persona: p,
         asistencias: mias.length,
@@ -217,6 +283,7 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
         ),
         cajaChica: sumar(mias, (a) => a.cajaChica),
         rifa: sumar(mias, (a) => a.rifa),
+        cuota: sumar(mias, (a) => a.cajaChica + a.rifa),
         multasPagadas: sumar(
           multasPagadasP.filter((m) => m.libreta === l),
           (m) => m.monto,
@@ -233,16 +300,19 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
           pagosP.filter((x) => x.libreta === l),
           (x) => x.abono,
         ),
-        prestado: sumar(
-          prestP.filter((x) => x.libreta === l && !x.origenId),
-          (x) => x.monto,
-        ),
-        debe: deudaAl(d, ix, l, hasta),
+        prestado: sumar(misPrest, (x) => x.monto),
+        debe: redondear(debeCaja.grande + debeCaja.chica),
+        interes,
+        abono,
+        prestadoCaja: prestadoPorCaja(misPrest),
+        debeCaja,
       }
     })
     .filter((f) => f.persona.activo || f.ahorroAcumulado || f.asistencias || f.debe || f.multasPendientes || f.intereses)
 
-  const t = (k: keyof Omit<FilaPeriodo, 'persona'>) => sumar(filas, (f) => f[k] as number)
+  const t = (k: 'ahorro' | 'cajaChica' | 'rifa' | 'multasPagadas' | 'multasPendientes' | 'abonos' | 'prestado') => sumar(filas, (f) => f[k])
+  const pc = porCaja(ix, pagosP)
+  const prestadoP = prestadoPorCaja(prestP.filter((p) => !p.origenId))
   const totales = {
     ahorro: t('ahorro'),
     cajaChica: t('cajaChica'),
@@ -255,7 +325,11 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
       (x) => x.interes,
     ),
     abonos: t('abonos'),
+    abonosChica: pc.abono.chica,
+    abonosGrande: pc.abono.grande,
     prestado: t('prestado'),
+    prestadoChica: prestadoP.chica,
+    prestadoGrande: prestadoP.grande,
     recibido: 0,
   }
   totales.recibido = redondear(
@@ -277,6 +351,8 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
       (x) => x.interes,
     ),
     porCobrar: deudaAl(d, ix, null, hasta),
+    porCobrarChica: deudaAl(d, ix, null, hasta, 'chica'),
+    porCobrarGrande: deudaAl(d, ix, null, hasta, 'grande'),
   }
 
   return {
@@ -303,11 +379,12 @@ export function resumenPeriodo(d: Datos, periodo: Periodo): ResumenPeriodo {
         fecha: x.fecha,
         libreta: x.libreta,
         nombre: nombre(x.libreta),
-        caja: nombreCaja(ix.prestamo.get(x.prestamoId)?.caja ?? 'chica'),
+        caja: nombreCaja(cajaDePago(ix, x)),
         interes: x.interes,
         abono: x.abono,
         saldo: x.saldoDespues,
-        nota: [x.interesDoble && 'interés doble', x.interesACajaChica && 'interés a caja chica'].filter(Boolean).join(', '),
+        doble: !!x.interesDoble,
+        nota: [x.interesDoble && 'interés doble', x.interesACajaChica && 'interés a Caja Chica'].filter(Boolean).join(', '),
       })),
     detalleMultas: d.multas
       .filter((m) => enRango(fechaMulta(m), desde, hasta) || (m.pagada && enRango(m.fechaPago, desde, hasta)))
@@ -339,8 +416,7 @@ export function movimientosPersona(d: Datos, libreta: number): Movimiento[] {
   for (const a of d.asistencias.filter((x) => x.libreta === libreta)) {
     const f = ix.fechaSesion.get(a.sesionId) ?? ''
     if (a.ahorro) lista.push({ fecha: f, concepto: 'Ahorro', detalle: a.hora ? `Llegó ${a.hora}${a.tarde ? ' (tarde)' : ''}` : '', entra: a.ahorro, sale: 0 })
-    if (a.cajaChica) lista.push({ fecha: f, concepto: 'Caja chica', detalle: '', entra: a.cajaChica, sale: 0 })
-    if (a.rifa) lista.push({ fecha: f, concepto: 'Rifa', detalle: '', entra: a.rifa, sale: 0 })
+    if (a.cajaChica + a.rifa) lista.push({ fecha: f, concepto: 'Multa semanal', detalle: '', entra: redondear(a.cajaChica + a.rifa), sale: 0 })
   }
   for (const m of d.multas.filter((x) => x.libreta === libreta)) {
     if (m.pagada) lista.push({ fecha: m.fechaPago ?? '', concepto: 'Multa pagada', detalle: m.descripcion, entra: m.monto, sale: 0 })
@@ -349,17 +425,17 @@ export function movimientosPersona(d: Datos, libreta: number): Movimiento[] {
   for (const p of d.prestamos.filter((x) => x.libreta === libreta)) {
     lista.push({
       fecha: p.fecha,
-      concepto: p.origenId ? 'Préstamo (reestructuración)' : 'Préstamo recibido',
-      detalle: `${nombreCaja(p.caja)} · ${p.tasaMensual}% mensual · ${p.plazoMeses} meses`,
+      concepto: `${p.origenId ? 'Reestructuración' : 'Préstamo'} ${nombreCaja(p.caja)}`,
+      detalle: `${p.tasaMensual}% mensual · ${p.plazoMeses} meses`,
       entra: 0,
       sale: p.origenId ? 0 : p.monto,
     })
   }
   for (const x of d.pagos.filter((y) => y.libreta === libreta)) {
-    const caja = nombreCaja(ix.prestamo.get(x.prestamoId)?.caja ?? 'chica')
-    if (x.interes)
-      lista.push({ fecha: x.fecha, concepto: 'Interés', detalle: `${caja}${x.interesDoble ? ' · doble' : ''}${x.interesACajaChica ? ' · a caja chica' : ''}`, entra: x.interes, sale: 0 })
-    if (x.abono) lista.push({ fecha: x.fecha, concepto: 'Abono a préstamo', detalle: `${caja} · queda debiendo ${x.saldoDespues.toFixed(2)}`, entra: x.abono, sale: 0 })
+    const caja = nombreCaja(cajaDePago(ix, x))
+    const notas = [x.interesDoble && 'doble (pagó tarde)', x.interesACajaChica && 'va a Caja Chica'].filter(Boolean).join(' · ')
+    if (x.interes) lista.push({ fecha: x.fecha, concepto: `Interés ${caja}`, detalle: notas, entra: x.interes, sale: 0 })
+    if (x.abono) lista.push({ fecha: x.fecha, concepto: `Abono ${caja}`, detalle: `Queda debiendo ${q(x.saldoDespues)}`, entra: x.abono, sale: 0 })
   }
   return lista.sort((a, b) => a.fecha.localeCompare(b.fecha))
 }

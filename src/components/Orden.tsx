@@ -54,6 +54,7 @@ export function ThOrden<K extends string>({
   num,
   natural,
   className = '',
+  rowSpan,
 }: {
   orden: { campo: K; dir: Direccion; tocar: (c: K, natural?: Direccion) => void }
   campo: K
@@ -62,18 +63,19 @@ export function ThOrden<K extends string>({
   /** Para montos conviene empezar de mayor a menor */
   natural?: Direccion
   className?: string
+  rowSpan?: number
 }) {
   const activo = orden.campo === campo
   const Icono = !activo ? ChevronsUpDown : orden.dir === 'asc' ? ArrowUp : ArrowDown
   return (
-    <th className={`${num ? 'num' : ''} ${className}`} aria-sort={activo ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th rowSpan={rowSpan} className={`${num ? 'num' : ''} ${className}`} aria-sort={activo ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button
         type="button"
         onClick={() => orden.tocar(campo, natural ?? (num ? 'desc' : 'asc'))}
-        className={`inline-flex items-center gap-1 cursor-pointer select-none hover:text-gray-900 ${activo ? 'text-gray-900' : ''} ${num ? 'flex-row-reverse' : ''}`}
+        className={`inline-flex items-center gap-1 cursor-pointer select-none hover:text-gray-900 ${activo ? 'text-gray-900' : ''} ${num ? 'flex-row-reverse justify-end' : ''}`}
       >
         {children}
-        <Icono className={`size-3.5 ${activo ? 'text-emerald-700' : 'text-gray-300'}`} />
+        <Icono className={`size-3.5 ${activo ? 'text-anil-700' : 'text-gray-500'}`} />
       </button>
     </th>
   )

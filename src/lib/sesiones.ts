@@ -8,7 +8,16 @@ import { nombreFeriado } from './feriados'
  * - Si un viernes es feriado, se le pone una nota para que el administrador decida si la mueve.
  * - Las sesiones fuera del ciclo que no tienen ningún registro se eliminan.
  */
-export async function generarCalendario(): Promise<number> {
+/** Si ya se está generando, se espera esa misma vez (evita meter dos veces el mismo viernes). */
+let enCurso: Promise<number> | null = null
+export function generarCalendario(): Promise<number> {
+  enCurso ??= generar().finally(() => {
+    enCurso = null
+  })
+  return enCurso
+}
+
+async function generar(): Promise<number> {
   const a = await obtenerAjustes()
   let f = a.fechaInicio
   // Avanzar hasta el primer día de reunión

@@ -16,6 +16,8 @@ export type Celda = string | number | null | undefined
 
 export interface Tabla {
   titulo?: string
+  /** Encabezado de grupos sobre las columnas, ej. [{t:''},{t:'Caja Grande', n:3}] (n = cuántas columnas abarca) */
+  grupos?: { t: string; n?: number }[]
   columnas: Columna[]
   filas: Celda[][]
   pie?: Celda[]
@@ -23,25 +25,42 @@ export interface Tabla {
   vacio?: string // texto si no hay filas
 }
 
+export interface ResumenItem {
+  etiqueta: string
+  valor: string
+  destacado?: boolean
+}
+
 export interface DocumentoPDF {
   archivo: string
   titulo: string
   subtitulo?: string
   horizontal?: boolean
-  resumen?: { etiqueta: string; valor: string; destacado?: boolean }[]
+  /** Recuadros de resumen. Una lista se reparte en filas parejas; una lista de listas fija cada fila. */
+  resumen?: ResumenItem[] | ResumenItem[][]
   bloques: Tabla[]
   notas?: string[]
   firmas?: boolean
 }
 
-const VERDE: [number, number, number] = [4, 120, 87]
-const VERDE_OSCURO: [number, number, number] = [6, 78, 59]
-const VERDE_CLARO: [number, number, number] = [236, 253, 245]
-const GRIS: [number, number, number] = [100, 110, 106]
+type RGB = [number, number, number]
+const VERDE: RGB = [48, 44, 114] // añil 700 (encabezados de tabla)
+const VERDE_OSCURO: RGB = [27, 26, 65] // añil 900 (títulos)
+const VERDE_CLARO: RGB = [238, 237, 248] // añil 50 (totales y destacados)
+const BORDE_DESTACADO: RGB = [189, 186, 227] // añil 200
+const GRIS: RGB = [100, 98, 94]
+const GRANA: RGB = [179, 38, 45]
+/** Color de cada grupo de columnas: las cajas llevan su hilo */
+const COLOR_GRUPO: Record<string, { fondo: RGB; texto: RGB }> = {
+  'Caja Grande': { fondo: [138, 91, 0], texto: [255, 255, 255] },
+  'Caja Chica': { fondo: [242, 171, 27], texto: [58, 41, 0] },
+}
 
 /** Las fuentes estándar del PDF no traen flechas, emojis ni algunos símbolos: se reemplazan. */
 function limpio(s: string): string {
   return s
+    // En pantalla "Q 1,000.00" lleva espacio que no se corta; en el PDF va un espacio normal (mide bien al alinear)
+    .replace(/ /g, ' ')
     .replace(/→/g, '->')
     .replace(/−/g, '-')
     .replace(/[✓✔]/g, 'Sí')
@@ -54,7 +73,7 @@ function limpio(s: string): string {
 function formatear(c: Celda, col: Columna, enPie: boolean): string {
   if (c == null || c === '') return ''
   if (typeof c === 'number') {
-    if (col.tipo === 'q') return c === 0 && !enPie ? '' : q(c)
+    if (col.tipo === 'q') return c === 0 && !enPie ? '' : limpio(q(c))
     return String(c)
   }
   return limpio(c)
@@ -70,7 +89,7 @@ export async function descargarPDF(d: DocumentoPDF, ajustes: Ajustes) {
   const generado = new Date().toLocaleString('es-GT', { dateStyle: 'short', timeStyle: 'short' })
 
   const encabezado = () => {
-    doc.setFillColor(...VERDE)
+    doc.setFillColor(...GRANA)
     doc.rect(0, 0, W, 3.5, 'F')
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(14)
@@ -89,7 +108,7 @@ export async function descargarPDF(d: DocumentoPDF, ajustes: Ajustes) {
     doc.setFontSize(7.5)
     doc.setTextColor(...GRIS)
     doc.text(`Generado: ${generado}`, W - M, 12, { align: 'right' })
-    doc.setDrawColor(200, 210, 205)
+    doc.setDrawColor(227, 225, 219)
     doc.setLineWidth(0.3)
     doc.line(M, 26.5, W - M, 26.5)
   }
@@ -97,29 +116,39 @@ export async function descargarPDF(d: DocumentoPDF, ajustes: Ajustes) {
   encabezado()
   let y = ARRIBA
 
-  // Recuadros de resumen
+  // Recuadros de resumen: cada fila ocupa todo el ancho, sin huecos
   if (d.resumen?.length) {
-    const cols = d.horizontal ? 5 : 4
+    const filas: ResumenItem[][] = Array.isArray(d.resumen[0])
+      ? (d.resumen as ResumenItem[][]).filter((f) => f.length)
+      : (() => {
+          const lista = d.resumen as ResumenItem[]
+          const max = d.horizontal ? 5 : 4
+          const porFila = Math.ceil(lista.length / Math.ceil(lista.length / max))
+          const r: ResumenItem[][] = []
+          for (let k = 0; k < lista.length; k += porFila) r.push(lista.slice(k, k + porFila))
+          return r
+        })()
     const gap = 3
-    const bw = (W - 2 * M - gap * (cols - 1)) / cols
     const bh = 13
-    d.resumen.forEach((r, i) => {
-      const fila = Math.floor(i / cols)
-      const x = M + (i % cols) * (bw + gap)
-      const by = y + fila * (bh + gap)
-      doc.setFillColor(...(r.destacado ? VERDE_CLARO : ([246, 248, 247] as [number, number, number])))
-      doc.setDrawColor(...(r.destacado ? ([167, 243, 208] as [number, number, number]) : ([228, 232, 230] as [number, number, number])))
-      doc.roundedRect(x, by, bw, bh, 1.5, 1.5, 'FD')
-      doc.setFont('helvetica', 'normal')
-      doc.setFontSize(7)
-      doc.setTextColor(...GRIS)
-      doc.text(limpio(r.etiqueta), x + 2.5, by + 4.6)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(10.5)
-      doc.setTextColor(...(r.destacado ? VERDE_OSCURO : ([25, 35, 30] as [number, number, number])))
-      doc.text(limpio(r.valor), x + 2.5, by + 10.3)
-    })
-    y += Math.ceil(d.resumen.length / cols) * (bh + gap) + 3
+    for (const fila of filas) {
+      const bw = (W - 2 * M - gap * (fila.length - 1)) / fila.length
+      fila.forEach((r, i) => {
+        const x = M + i * (bw + gap)
+        doc.setFillColor(...(r.destacado ? VERDE_CLARO : ([246, 245, 242] as RGB)))
+        doc.setDrawColor(...(r.destacado ? BORDE_DESTACADO : ([227, 225, 219] as RGB)))
+        doc.roundedRect(x, y, bw, bh, 1.2, 1.2, 'FD')
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(7)
+        doc.setTextColor(...GRIS)
+        doc.text(limpio(r.etiqueta), x + 2.5, y + 4.6, { maxWidth: bw - 5 })
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(10.5)
+        doc.setTextColor(...(r.destacado ? VERDE_OSCURO : ([29, 28, 34] as RGB)))
+        doc.text(limpio(r.valor), x + 2.5, y + 10.3)
+      })
+      y += bh + gap
+    }
+    y += 3
   }
 
   for (const b of d.bloques) {
@@ -138,17 +167,33 @@ export async function descargarPDF(d: DocumentoPDF, ajustes: Ajustes) {
     const vacio = b.filas.length === 0
     autoTable(doc, {
       startY: y,
-      head: [b.columnas.map((c) => limpio(c.t))],
+      head: [
+        ...(b.grupos
+          ? [
+              b.grupos.map((g) => ({
+                content: limpio(g.t),
+                colSpan: g.n ?? 1,
+                styles: {
+                  halign: 'center' as const,
+                  fillColor: COLOR_GRUPO[g.t]?.fondo ?? (g.t ? VERDE_OSCURO : VERDE),
+                  textColor: COLOR_GRUPO[g.t]?.texto ?? ([255, 255, 255] as RGB),
+                  fontSize: 7,
+                },
+              })),
+            ]
+          : []),
+        b.columnas.map((c) => limpio(c.t)),
+      ],
       body: vacio ? [[{ content: b.vacio ?? 'Sin datos', colSpan: b.columnas.length, styles: { halign: 'center', textColor: 150 } }]] : b.filas.map((f) => f.map((c, i) => formatear(c, b.columnas[i], false))),
       foot: b.pie && !vacio ? [b.pie.map((c, i) => formatear(c, b.columnas[i], true))] : undefined,
       showFoot: 'lastPage',
       showHead: 'everyPage',
       theme: 'grid',
       margin: { left: M, right: M, top: ARRIBA, bottom: 16 },
-      styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.5, lineColor: [215, 222, 218], lineWidth: 0.1, textColor: [30, 38, 34], overflow: 'linebreak' },
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.6, lineColor: [227, 225, 219], lineWidth: 0.1, textColor: [29, 28, 34], overflow: 'linebreak', valign: 'middle' },
       headStyles: { fillColor: VERDE, textColor: 255, fontStyle: 'bold', fontSize: 7.5 },
       footStyles: { fillColor: VERDE_CLARO, textColor: VERDE_OSCURO, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [248, 250, 249] },
+      alternateRowStyles: { fillColor: [247, 246, 243] },
       columnStyles: Object.fromEntries(
         b.columnas.map((c, i) => [i, { ...(c.tipo === 'q' || c.tipo === 'n' ? { halign: 'right' as const } : {}), ...(c.ancho ? { cellWidth: c.ancho } : {}) }]),
       ),

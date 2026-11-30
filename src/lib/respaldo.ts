@@ -1,8 +1,8 @@
-import { anotar, db, type Persona } from '../db'
+import { anotar, completarAjustes, db, sinSello, type Ajustes, type Asistencia, type Persona } from '../db'
 import { hoyISO, limpiarNombre } from './formato'
 
 const CLAVE_ULTIMO = 'ultimo-respaldo'
-const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial', 'salidas'] as const
+const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial', 'salidas', 'usuarios'] as const
 
 export function descargar(nombre: string, contenido: Blob) {
   const url = URL.createObjectURL(contenido)
@@ -19,7 +19,7 @@ export function descargar(nombre: string, contenido: Blob) {
 export async function exportarRespaldo() {
   const datos: Record<string, unknown[]> = {}
   for (const t of TABLAS) datos[t] = await db.table(t).toArray()
-  const archivo = { app: 'grupo-ahorro', version: 2, fecha: new Date().toISOString(), datos }
+  const archivo = { app: 'grupo-ahorro', version: 3, fecha: new Date().toISOString(), datos }
   descargar(`respaldo-ahorro-${hoyISO()}.json`, new Blob([JSON.stringify(archivo)], { type: 'application/json' }))
   await anotar('datos', 'Se descargó un respaldo')
   try {
@@ -34,6 +34,21 @@ export function ultimoRespaldo(): string | null {
     return localStorage.getItem(CLAVE_ULTIMO)
   } catch {
     return null
+  }
+}
+
+/** Lee, sin cargar nada, la fecha y la cantidad de ahorradores de un respaldo (para mostrarlas antes de reemplazar). */
+export async function leerInfoRespaldo(archivo: File): Promise<{ fecha: string | null; ahorradores: number | null }> {
+  try {
+    if (archivo.size > 50 * 1024 * 1024) return { fecha: null, ahorradores: null }
+    const json = JSON.parse(await archivo.text()) as { fecha?: string; datos?: { personas?: unknown } }
+    const f = json.fecha ? new Date(json.fecha) : null
+    return {
+      fecha: f && !isNaN(f.getTime()) ? f.toLocaleString('es-GT', { dateStyle: 'long', timeStyle: 'short' }) : null,
+      ahorradores: Array.isArray(json.datos?.personas) ? json.datos.personas.length : null,
+    }
+  } catch {
+    return { fecha: null, ahorradores: null }
   }
 }
 
@@ -56,13 +71,24 @@ export async function importarRespaldo(archivo: File) {
   if (personas.some((p) => !Number.isInteger(p.libreta) || !p.nombre)) throw new Error('El respaldo tiene ahorradores sin número de libreta o sin nombre.')
 
   const datos = json.datos
-  await db.transaction('rw', TABLAS.map((t) => db.table(t)), async () => {
-    for (const t of TABLAS) {
-      await db.table(t).clear()
-      const filas = datos[t]
-      if (Array.isArray(filas) && filas.length) await db.table(t).bulkAdd(filas)
-    }
-  })
+  const usuarios = datos.usuarios as { nombre?: string; rol?: string; pinHash?: string; sal?: string }[] | undefined
+  if (usuarios?.some((u) => !u.nombre || !u.pinHash || !u.sal || (u.rol !== 'admin' && u.rol !== 'cobrador'))) throw new Error('El respaldo tiene usuarios dañados.')
+  await sinSello(() =>
+    db.transaction('rw', TABLAS.map((t) => db.table(t)), async () => {
+      for (const t of TABLAS) {
+        // Un respaldo viejo (sin usuarios) no borra los usuarios de este aparato
+        if (t === 'usuarios' && !Array.isArray(datos.usuarios)) continue
+        await db.table(t).clear()
+        let filas = datos[t]
+        // La multa semanal la pagan todos: llegadas de respaldos viejos que no la tenían se completan
+        if (t === 'asistencias' && Array.isArray(filas)) {
+          const aj = completarAjustes(((datos.ajustes as Partial<Ajustes>[] | undefined)?.[0] ?? {}) as Partial<Ajustes>)
+          filas = filas.map((x: Asistencia) => (!x.cajaChica && !x.rifa ? { ...x, cajaChica: aj.cuotaCajaChica, rifa: aj.cuotaRifa } : x))
+        }
+        if (Array.isArray(filas) && filas.length) await db.table(t).bulkAdd(filas)
+      }
+    }),
+  )
   await anotar('datos', `Se cargó un respaldo del ${json.fecha ? new Date(json.fecha).toLocaleString('es-GT') : '¿?'} (${personas.length} ahorradores)`)
 }
 

@@ -25,6 +25,13 @@ export function horaActual(): string {
   return `${dos(d.getHours())}:${dos(d.getMinutes())}`
 }
 
+/** '15:00' → '15:01' (el primer minuto que ya cuenta como tarde) */
+export function horaMas1(h: string): string {
+  const [a, b] = h.split(':').map(Number)
+  const m = a * 60 + b + 1
+  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
 export function sumarDias(f: FechaISO, dias: number): FechaISO {
   const d = deISO(f)
   d.setDate(d.getDate() + dias)
@@ -73,7 +80,7 @@ const fmtQ = new Intl.NumberFormat('es-GT', { minimumFractionDigits: 2, maximumF
 /** Q 1,234.50  ·  -Q 50.00 */
 export function q(n: number | undefined | null): string {
   const v = n ?? 0
-  return v < 0 ? `-Q ${fmtQ.format(-v)}` : `Q ${fmtQ.format(v)}`
+  return v < 0 ? `-Q\u00a0${fmtQ.format(-v)}` : `Q\u00a0${fmtQ.format(v)}`
 }
 
 export function redondear(n: number): number {

@@ -17,6 +17,8 @@ export interface FilaCierre {
   parteReparto: number // su parte de los intereses de caja chica
   interesesGrande: number // intereses que pagó en caja grande: se le devuelven
   debePrestamos: number
+  debeGrande: number
+  debeChica: number
   multasPendientes: number
   totalEntregar: number
 }
@@ -72,10 +74,14 @@ export function calcularCierre(d: DatosCierre, a: Ajustes): ResultadoCierre {
           (x) => x.interes,
         )
       : 0
-    const debePrestamos = sumar(
-      d.prestamos.filter((p) => p.libreta === lib && p.estado === 'activo'),
-      (p) => estadoPrestamo(p, d.pagos).saldo,
-    )
+    const debeEn = (caja: Prestamo['caja']) =>
+      sumar(
+        d.prestamos.filter((p) => p.libreta === lib && p.estado === 'activo' && p.caja === caja),
+        (p) => estadoPrestamo(p, d.pagos).saldo,
+      )
+    const debeGrande = debeEn('grande')
+    const debeChica = debeEn('chica')
+    const debePrestamos = redondear(debeGrande + debeChica)
     const multasPendientes = sumar(
       d.multas.filter((m) => m.libreta === lib && !m.pagada),
       (m) => m.monto,
@@ -87,6 +93,8 @@ export function calcularCierre(d: DatosCierre, a: Ajustes): ResultadoCierre {
       parteReparto,
       interesesGrande,
       debePrestamos,
+      debeGrande,
+      debeChica,
       multasPendientes,
       totalEntregar: redondear(ahorro + parteReparto + interesesGrande - debePrestamos - multasPendientes),
     }

@@ -15,9 +15,23 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
   const [error, setError] = useState<string | null>(null)
   const telDigitos = telefono.replace(/\D/g, '').length
 
+  const [guardando, setGuardando] = useState(false)
+
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (guardando) return
     setError(null)
+    setGuardando(true)
+    try {
+      await procesar()
+    } catch (err) {
+      setError(`No se pudo guardar: ${(err as Error).message || 'error desconocido'}. Intente de nuevo.`)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  const procesar = async () => {
     const errLib = validarLibreta(libreta.trim())
     if (errLib) return setError(errLib)
     const n = Number(libreta)
@@ -115,7 +129,7 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
         <Aviso tipo="alerta">Va a cambiar el número de libreta. Todo su historial pasará al número nuevo.</Aviso>
       )}
       {error && <Aviso tipo="error">{error}</Aviso>}
-      <Boton type="submit" grande className="w-full">
+      <Boton type="submit" grande className="w-full" cargando={guardando}>
         {editando ? 'Guardar cambios' : 'Inscribir'}
       </Boton>
     </form>

@@ -5,18 +5,19 @@ import { anotar, db, type Ajustes } from '../db'
 import { useAdmin } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, fechaLarga, fechaMedia, hoyISO, q, redondear } from '../lib/formato'
-import { calcularCaja, disponibleAl, type DiaCaja } from '../lib/caja'
+import { calcularCaja, disponibleAl, totalCampo } from '../lib/caja'
 import { descargarPDF } from '../lib/pdf'
 import { exportarExcel } from '../lib/respaldo'
 import { validarFecha, validarMonto } from '../lib/validar'
 import type { Datos } from '../lib/reportes'
 import Exportar from './Exportar'
-import { Aparecer, Aviso, Boton, BotonIcono, Campo, Entrada, EntradaDigitos, EntradaQ, Modal, Resumen, Segmentado, Tarjeta, Toast } from './ui'
+import { Aparecer, Aviso, Boton, BotonIcono, Campo, Cifras, Entrada, EntradaDigitos, EntradaQ, Modal, Segmentado, Tarjeta, Toast } from './ui'
+import { Desglose, InsigniaCaja, PanelesCaja } from './Cajas'
 
 const MOTIVOS = ['Devolución de ahorro (se retiró)', 'Gasto del grupo', 'Retiro para depositar', 'Otro'] as const
 
 export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
-  const { esAdmin, setPidePin } = useAdmin()
+  const { esAdmin } = useAdmin()
   const [toast, mostrar] = useToast()
   const libro = useMemo(() => calcularCaja(d, ajustes), [d, ajustes])
   const hoy = hoyISO()
@@ -33,6 +34,7 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
   const dia = diasConMov.find((r) => r.fecha === elegido)
   const antes = dia ? redondear(dia.disponible - dia.entra + dia.sale) : disponibleAl(libro, elegido)
 
+  const ultimo = diasConMov[diasConMov.length - 1]?.fecha
   const salidas = useLiveQuery(() => db.salidas.orderBy('fecha').reverse().toArray(), [], [])
 
   const pdf = () =>
@@ -50,21 +52,53 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
         ],
         bloques: [
           {
+            grupos: [{ t: '', n: 3 }, { t: 'Caja Grande', n: 2 }, { t: 'Caja Chica', n: 2 }, { t: '' }, { t: 'Préstamos', n: 2 }, { t: '', n: 3 }],
             columnas: [
               { t: 'Fecha', ancho: 20 },
               { t: 'Ahorro', tipo: 'q' },
-              { t: 'Caja chica + rifa', tipo: 'q' },
               { t: 'Multas', tipo: 'q' },
-              { t: 'Intereses', tipo: 'q' },
-              { t: 'Abonos', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
+              { t: 'Interés', tipo: 'q' },
+              { t: 'Abono', tipo: 'q' },
               { t: 'Entró', tipo: 'q' },
-              { t: 'Préstamos', tipo: 'q' },
+              { t: 'C. Grande', tipo: 'q' },
+              { t: 'C. Chica', tipo: 'q' },
               { t: 'Otras salidas', tipo: 'q' },
               { t: 'Salió', tipo: 'q' },
               { t: 'Disponible', tipo: 'q' },
             ],
-            filas: libro.dias.map((r) => [fechaCorta(r.fecha), r.ahorro, r.cajaChica + r.rifa, r.multas, r.intereses, r.abonos, r.entra, r.prestamos, r.salidas, r.sale, r.disponible]),
-            pie: ['TOTAL', sum('ahorro'), sum('cajaChica') + sum('rifa'), sum('multas'), sum('intereses'), sum('abonos'), libro.totalEntra, sum('prestamos'), sum('salidas'), libro.totalSale, libro.disponible],
+            filas: libro.dias.map((r) => [
+              fechaCorta(r.fecha),
+              r.ahorro,
+              r.multaTotal,
+              r.interesesGrande,
+              r.abonosGrande,
+              r.interesesChica,
+              r.abonosChica,
+              r.entra,
+              r.prestamosGrande,
+              r.prestamosChica,
+              r.salidas,
+              r.sale,
+              r.disponible,
+            ]),
+            pie: [
+              'TOTAL',
+              tot('ahorro'),
+              tot('multaTotal'),
+              tot('interesesGrande'),
+              tot('abonosGrande'),
+              tot('interesesChica'),
+              tot('abonosChica'),
+              libro.totalEntra,
+              tot('prestamosGrande'),
+              tot('prestamosChica'),
+              tot('salidas'),
+              libro.totalSale,
+              libro.disponible,
+            ],
+            nota: 'Multas = multa semanal + multas cobradas ese día.',
             vacio: 'Todavía no hay movimientos de dinero',
           },
           {
@@ -80,8 +114,8 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
       ajustes,
     )
 
-  function sum(k: keyof Pick<DiaCaja, 'ahorro' | 'cajaChica' | 'rifa' | 'multas' | 'intereses' | 'abonos' | 'prestamos' | 'salidas'>) {
-    return redondear(libro.dias.reduce((s, r) => s + r[k], 0))
+  function tot(k: Parameters<typeof totalCampo>[1]) {
+    return totalCampo(libro, k)
   }
 
   const excel = () =>
@@ -89,17 +123,32 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
       {
         nombre: 'Caja',
         filas: [
-          { Fecha: 'Saldo inicial', Ahorro: null, 'Caja chica': null, Rifa: null, Multas: null, Intereses: null, Abonos: null, Entró: null, Préstamos: null, 'Otras salidas': null, Salió: null, Disponible: libro.saldoInicial },
+          {
+            Fecha: 'Saldo inicial',
+            Ahorro: null,
+            Multas: null,
+            'Interés Caja Grande': null,
+            'Abono Caja Grande': null,
+            'Interés Caja Chica': null,
+            'Abono Caja Chica': null,
+            Entró: null,
+            'Préstamos Caja Grande': null,
+            'Préstamos Caja Chica': null,
+            'Otras salidas': null,
+            Salió: null,
+            Disponible: libro.saldoInicial,
+          },
           ...libro.dias.map((r) => ({
             Fecha: fechaCorta(r.fecha),
             Ahorro: r.ahorro,
-            'Caja chica': r.cajaChica,
-            Rifa: r.rifa,
-            Multas: r.multas,
-            Intereses: r.intereses,
-            Abonos: r.abonos,
+            Multas: r.multaTotal,
+            'Interés Caja Grande': r.interesesGrande,
+            'Abono Caja Grande': r.abonosGrande,
+            'Interés Caja Chica': r.interesesChica,
+            'Abono Caja Chica': r.abonosChica,
             Entró: r.entra,
-            Préstamos: r.prestamos,
+            'Préstamos Caja Grande': r.prestamosGrande,
+            'Préstamos Caja Chica': r.prestamosChica,
             'Otras salidas': r.salidas,
             Salió: r.sale,
             Disponible: r.disponible,
@@ -111,21 +160,41 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
 
   return (
     <div className="space-y-5">
-      <Resumen
+      <Cifras
         items={[
-          { etiqueta: 'Disponible en caja hoy', valor: q(disponibleAl(libro, hoy)), color: disponibleAl(libro, hoy) < 0 ? 'text-red-600' : 'text-emerald-700' },
-          { etiqueta: 'Total que entró', valor: q(libro.totalEntra) },
-          { etiqueta: 'Total que salió', valor: q(libro.totalSale) },
-          { etiqueta: 'Saldo inicial', valor: q(libro.saldoInicial), color: 'text-gray-500' },
+          {
+            etiqueta: 'Disponible en caja',
+            valor: q(libro.disponible),
+            color: libro.disponible < 0 ? 'text-grana-700' : 'text-anil-700',
+            detalle: ultimo ? `Al ${fechaMedia(ultimo)}${ultimo > hoy ? ' (reunión que viene)' : ''}` : 'Sin movimientos',
+          },
+          { etiqueta: 'Total que entró', valor: q(libro.totalEntra), detalle: `Ahorro ${q(tot('ahorro'))} · multas ${q(tot('multaTotal'))}` },
+          { etiqueta: 'Total que salió', valor: q(libro.totalSale), detalle: tot('salidas') ? `Préstamos ${q(tot('prestamos'))} · otras ${q(tot('salidas'))}` : 'En préstamos' },
+          { etiqueta: 'Saldo inicial', valor: q(libro.saldoInicial), color: 'text-gray-500', detalle: 'Al empezar el ciclo' },
+        ]}
+      />
+      <PanelesCaja
+        grande={[
+          { etiqueta: 'Prestado', valor: tot('prestamosGrande'), tono: 'sale' },
+          { etiqueta: 'Intereses', valor: tot('interesesGrande') },
+          { etiqueta: 'Abonos', valor: tot('abonosGrande') },
+        ]}
+        chica={[
+          { etiqueta: 'Prestado', valor: tot('prestamosChica'), tono: 'sale' },
+          { etiqueta: 'Intereses', valor: tot('interesesChica') },
+          { etiqueta: 'Abonos', valor: tot('abonosChica') },
         ]}
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 min-w-60 text-sm text-gray-500">Elija un día para ver cuánto entró y cuánto había para prestar.</p>
+        <p className="flex-1 min-w-60 text-[15px] text-gray-500">Toque un día para ver qué entró, qué salió y cuánto quedó para prestar.</p>
         <Exportar pdf={pdf} excel={excel} />
-        <Boton icono={Minus} variante="secundario" onClick={() => (esAdmin ? setSalida(true) : setPidePin(true))}>
-          Registrar salida
-        </Boton>
+        <div className="flex flex-col items-end gap-1">
+          <Boton icono={Minus} variante="secundario" onClick={() => setSalida(true)} disabled={!esAdmin}>
+            Registrar salida
+          </Boton>
+          {!esAdmin && <span className="text-[13px] text-gray-600">Solo el administrador registra salidas</span>}
+        </div>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px] items-start">
@@ -134,20 +203,20 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
           {libro.dias.length === 0 ? (
             <div className="py-12 text-center">
               <div className="mx-auto grid size-12 place-items-center rounded-full bg-gray-100">
-                <Wallet className="size-6 text-gray-400" />
+                <Wallet className="size-6 text-gray-500" />
               </div>
               <p className="mt-3 font-medium text-gray-900">Todavía no ha entrado dinero</p>
-              <p className="mt-1 text-sm text-gray-500">Cuando se registren llegadas, pagos o préstamos, aquí verá la caja día por día.</p>
+              <p className="mt-1 text-[15px] text-gray-500">Cuando se registren llegadas, pagos o préstamos, aquí verá la caja día por día.</p>
             </div>
           ) : (
             <div className="max-h-[560px] overflow-auto">
               <table className="tabla">
                 <thead className="sticky top-0 bg-white">
                   <tr>
-                    <th className="pl-5">Fecha</th>
+                    <th className="pl-3 sm:pl-5">Fecha</th>
                     <th className="num">Entró</th>
                     <th className="num">Salió</th>
-                    <th className="num pr-5">Disponible</th>
+                    <th className="num pr-3 sm:pr-5">Disponible</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -155,17 +224,34 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
                     <tr
                       key={r.fecha}
                       onClick={() => setElegido(r.fecha)}
-                      className={`cursor-pointer ${r.fecha === elegido ? '[&>td]:!bg-emerald-50/70' : ''}`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setElegido(r.fecha)
+                        }
+                      }}
+                      tabIndex={0}
+                      className={`cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-anil-600 ${r.fecha === elegido ? '[&>td]:!bg-anil-50/70' : ''}`}
                       aria-selected={r.fecha === elegido}
                     >
-                      <td className="pl-5">
-                        <span className="font-medium text-gray-900">{fechaMedia(r.fecha)}</span>
-                        <span className="ml-1.5 text-xs text-gray-400">{r.fecha.slice(0, 4)}</span>
-                        {!r.esReunion && <span className="ml-2 text-[11px] text-gray-400">fuera de reunión</span>}
+                      <td className="pl-3 sm:pl-5">
+                        {/* En el celular solo "26 nov", para que la tabla quepa */}
+                        <span className="whitespace-nowrap font-medium text-gray-900 sm:hidden">{fechaMedia(r.fecha).slice(4)}</span>
+                        <span className="hidden whitespace-nowrap font-medium text-gray-900 sm:inline">{fechaMedia(r.fecha)}</span>
+                        <span className="ml-1.5 hidden text-[13px] text-gray-500 sm:inline">{r.fecha.slice(0, 4)}</span>
+                        {!r.esReunion && <span className="ml-2 text-[11px] text-gray-500">fuera de reunión</span>}
                       </td>
-                      <td className="num text-emerald-700">{r.entra ? `+ ${q(r.entra)}` : ''}</td>
-                      <td className="num text-red-600">{r.sale ? `− ${q(r.sale)}` : ''}</td>
-                      <td className="num pr-5 font-semibold text-gray-900">{q(r.disponible)}</td>
+                      <td className="num text-anil-700">{r.entra ? `+ ${q(r.entra)}` : ''}</td>
+                      <td className="num text-grana-700">
+                        {r.sale ? `− ${q(r.sale)}` : ''}
+                        {(r.prestamosGrande > 0 || r.prestamosChica > 0) && (
+                          <span className="mt-0.5 flex justify-end gap-1">
+                            {r.prestamosGrande > 0 && <InsigniaCaja caja="grande" corta />}
+                            {r.prestamosChica > 0 && <InsigniaCaja caja="chica" corta />}
+                          </span>
+                        )}
+                      </td>
+                      <td className="num pr-3 sm:pr-5 font-semibold text-gray-900">{q(r.disponible)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -179,60 +265,69 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
           {dia ? (
             <Aparecer key={dia.fecha}>
               <Tarjeta titulo={fechaLarga(dia.fecha)}>
-                <div className="flex items-center justify-between text-sm">
+                <div className="flex items-center justify-between text-[15px]">
                   <span className="text-gray-500">Había en caja antes</span>
                   <span className="tabular-nums text-gray-900">{q(antes)}</span>
                 </div>
-                <div className="mt-4 text-xs font-medium text-gray-500 flex items-center gap-1.5">
-                  <ArrowDownLeft className="size-3.5 text-emerald-600" /> Entró ese día
+                <div className="mt-5 mb-2 flex items-center justify-between text-[13px] font-semibold text-gray-600">
+                  <span className="flex items-center gap-1.5">
+                    <ArrowDownLeft className="size-3.5 text-anil-600" /> Entró ese día
+                  </span>
+                  <span className="tabular-nums text-anil-700">+ {q(dia.entra)}</span>
                 </div>
-                <dl className="mt-2 space-y-1.5 text-sm">
-                  {(
-                    [
-                      ['Ahorro', dia.ahorro],
-                      ['Caja chica', dia.cajaChica],
-                      ['Rifa', dia.rifa],
-                      ['Multas', dia.multas],
-                      ['Intereses', dia.intereses],
-                      ['Abonos a préstamos', dia.abonos],
-                    ] as [string, number][]
-                  )
-                    .filter(([, v]) => v)
-                    .map(([t, v]) => (
-                      <div key={t} className="flex justify-between">
-                        <dt className="text-gray-500">{t}</dt>
-                        <dd className="tabular-nums">{q(v)}</dd>
-                      </div>
-                    ))}
-                  <div className="flex justify-between border-t border-gray-100 pt-1.5 font-medium">
-                    <dt>Total que entró</dt>
-                    <dd className="tabular-nums text-emerald-700">{q(dia.entra)}</dd>
-                  </div>
-                </dl>
+                <Desglose
+                  grupos={[
+                    {
+                      lineas: [
+                        { t: 'Ahorro', v: dia.ahorro },
+                        { t: 'Multas', v: dia.multaTotal },
+                      ],
+                    },
+                    {
+                      titulo: 'Caja Grande',
+                      caja: 'grande',
+                      lineas: [
+                        { t: 'Intereses', v: dia.interesesGrande },
+                        { t: 'Abonos', v: dia.abonosGrande },
+                      ],
+                    },
+                    {
+                      titulo: 'Caja Chica',
+                      caja: 'chica',
+                      lineas: [
+                        { t: 'Intereses', v: dia.interesesChica },
+                        { t: 'Abonos', v: dia.abonosChica },
+                      ],
+                    },
+                  ]}
+                />
                 {dia.detalleSalidas.length > 0 && (
                   <>
-                    <div className="mt-4 text-xs font-medium text-gray-500 flex items-center gap-1.5">
-                      <ArrowUpRight className="size-3.5 text-red-500" /> Salió ese día
+                    <div className="mt-5 mb-2 flex items-center justify-between border-t border-gray-100 pt-4 text-[13px] font-semibold text-gray-600">
+                      <span className="flex items-center gap-1.5">
+                        <ArrowUpRight className="size-3.5 text-grana-600" /> Salió ese día
+                      </span>
+                      <span className="tabular-nums text-grana-700">− {q(dia.sale)}</span>
                     </div>
-                    <ul className="mt-2 space-y-1.5 text-sm">
+                    <ul className="max-h-60 space-y-1.5 overflow-y-auto text-[14px]">
                       {dia.detalleSalidas.map((s, i) => (
                         <li key={i} className="flex justify-between gap-3">
-                          <span className="text-gray-600">{s.concepto}</span>
-                          <span className="tabular-nums text-red-600 whitespace-nowrap">− {q(s.monto)}</span>
+                          <span className="min-w-0 text-gray-600">{s.concepto}</span>
+                          <span className="tabular-nums text-grana-700 whitespace-nowrap">− {q(s.monto)}</span>
                         </li>
                       ))}
                     </ul>
                   </>
                 )}
-                <div className="mt-4 flex items-center justify-between rounded-lg bg-gray-900 px-4 py-3 text-white">
-                  <span className="text-sm text-gray-300">Quedó disponible</span>
-                  <span className="text-lg font-semibold tabular-nums">{q(dia.disponible)}</span>
+                <div className="mt-4 flex items-center justify-between rounded-md bg-anil-900 px-4 py-3 text-white">
+                  <span className="text-[15px] text-anil-200">Quedó disponible</span>
+                  <span className="angosta text-[26px] font-bold tabular-nums">{q(dia.disponible)}</span>
                 </div>
               </Tarjeta>
             </Aparecer>
           ) : (
             <Tarjeta>
-              <p className="text-sm text-gray-500">Elija un día de la lista.</p>
+              <p className="text-[15px] text-gray-500">Elija un día de la lista.</p>
             </Tarjeta>
           )}
         </div>
@@ -244,22 +339,26 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
           <ul className="divide-y divide-gray-100">
             {salidas.map((s) => (
               <li key={s.id} className="flex items-center gap-3 py-2.5">
-                <span className="w-24 shrink-0 text-sm text-gray-500">{fechaCorta(s.fecha)}</span>
-                <span className="flex-1 min-w-0 text-sm text-gray-900">
+                <span className="w-24 shrink-0 text-[15px] text-gray-500">{fechaCorta(s.fecha)}</span>
+                <span className="flex-1 min-w-0 text-[15px] text-gray-900">
                   {s.motivo}
                   {s.libreta && <span className="text-gray-500"> · libreta {s.libreta}</span>}
                 </span>
-                <span className="text-sm font-medium tabular-nums text-red-600">− {q(s.monto)}</span>
+                <span className="text-[15px] font-medium tabular-nums text-grana-700">− {q(s.monto)}</span>
                 {esAdmin && (
                   <BotonIcono
                     icono={Trash2}
                     etiqueta="Borrar salida"
-                    className="!size-8"
+                    className="!size-10"
                     onClick={async () => {
-                      if (!confirm(`¿Borrar la salida “${s.motivo}” de ${q(s.monto)}?`)) return
-                      await db.salidas.delete(s.id!)
-                      await anotar('borrado', `Borró la salida de dinero “${s.motivo}” de ${q(s.monto)} (${fechaCorta(s.fecha)})`, { libreta: s.libreta, monto: s.monto })
-                      mostrar('Salida borrada')
+                      if (!confirm(`¿Borrar la salida “${s.motivo}” de ${q(s.monto)} del ${fechaCorta(s.fecha)}? El dinero volverá a contarse como disponible en caja. No se puede deshacer.`)) return
+                      try {
+                        await db.salidas.delete(s.id!)
+                        await anotar('borrado', `Borró la salida de dinero “${s.motivo}” de ${q(s.monto)} (${fechaCorta(s.fecha)})`, { libreta: s.libreta, monto: s.monto })
+                        mostrar('Salida borrada')
+                      } catch (err) {
+                        mostrar(`No se pudo borrar la salida. ${err instanceof Error ? err.message : 'Intente de nuevo.'}`)
+                      }
                     }}
                   />
                 )}
@@ -309,15 +408,21 @@ function FormSalida({ disponibleEn, onListo }: { disponibleEn: (f: string) => nu
           (tipo === 'Otro' && detalle.trim().length < 3 ? 'Escriba el motivo de la salida.' : null) ??
           (libreta && !persona ? `No existe la libreta ${libreta}.` : null)
         if (err) return setError(err)
+        if (guardando) return
         setGuardando(true)
-        const motivo = tipo === 'Otro' ? detalle.trim() : detalle.trim() ? `${tipo}: ${detalle.trim()}` : tipo
-        await db.salidas.add({ fecha, monto: m, motivo, ...(libreta ? { libreta: Number(libreta) } : {}) })
-        await anotar('salida', `Salida de dinero ${fechaCorta(fecha)}: ${motivo}${persona ? ` (${persona.nombre})` : ''}`, { libreta: libreta ? Number(libreta) : undefined, monto: m })
-        onListo(`Salida registrada: ${q(m)}`)
+        try {
+          const motivo = tipo === 'Otro' ? detalle.trim() : detalle.trim() ? `${tipo}: ${detalle.trim()}` : tipo
+          await db.salidas.add({ fecha, monto: m, motivo, ...(libreta ? { libreta: Number(libreta) } : {}) })
+          await anotar('salida', `Salida de dinero ${fechaCorta(fecha)}: ${motivo}${persona ? ` (${persona.nombre})` : ''}`, { libreta: libreta ? Number(libreta) : undefined, monto: m })
+          onListo(`Salida registrada: ${q(m)}`)
+        } catch (err) {
+          setError(`No se pudo guardar la salida. ${err instanceof Error ? err.message : 'Intente de nuevo.'}`)
+          setGuardando(false)
+        }
       }}
     >
       <div>
-        <span className="block text-sm font-medium text-gray-700 mb-1.5">Motivo</span>
+        <span className="block text-[15px] font-medium text-gray-700 mb-1.5">Motivo</span>
         <Segmentado
           valor={tipo}
           onCambio={setTipo}
@@ -339,9 +444,9 @@ function FormSalida({ disponibleEn, onListo }: { disponibleEn: (f: string) => nu
       <Campo etiqueta="Libreta (opcional)" ayuda={persona ? persona.nombre : 'Si el dinero es para una persona'}>
         <EntradaDigitos valor={libreta} onCambio={setLibreta} max={4} placeholder="No." className="!w-28" />
       </Campo>
-      <div className="flex items-center justify-between rounded-lg bg-gray-50 px-3.5 py-3 text-sm">
+      <div className="flex items-center justify-between rounded-md bg-gray-50 px-3.5 py-3 text-[15px]">
         <span className="text-gray-500">Disponible en caja al {fechaCorta(fecha)}</span>
-        <span className={`font-semibold tabular-nums ${m > disponible ? 'text-red-600' : 'text-gray-900'}`}>{q(disponible)}</span>
+        <span className={`font-semibold tabular-nums ${m > disponible ? 'text-grana-700' : 'text-gray-900'}`}>{q(disponible)}</span>
       </div>
       {m > disponible && <Aviso tipo="alerta">La salida es mayor que lo que hay en caja ese día. Revise antes de guardar.</Aviso>}
       {error && <Aviso tipo="error">{error}</Aviso>}

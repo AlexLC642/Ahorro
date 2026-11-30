@@ -120,23 +120,23 @@ export default function Ahorradores() {
       <Encabezado titulo="Ahorradores" descripcion={`${totalActivos} activos`}>
         <Exportar pdf={pdf} excel={excel} />
         {esAdmin && (
-          <>
-            <Boton variante="secundario" icono={FileUp} onClick={() => setImportar(true)}>
-              Importar desde Excel
-            </Boton>
-            <Boton icono={UserPlus} onClick={() => setNueva(true)}>Inscribir</Boton>
-          </>
+          <Boton variante="secundario" icono={FileUp} onClick={() => setImportar(true)}>
+            Importar desde Excel
+          </Boton>
         )}
+        <Boton icono={UserPlus} onClick={() => setNueva(true)}>
+          Inscribir
+        </Boton>
       </Encabezado>
 
       <Tarjeta>
         <div className="flex flex-wrap items-center gap-3 mb-4">
           <div className="relative flex-1 min-w-48">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-500" />
             <Entrada value={buscar} onChange={(e) => setBuscar(e.target.value.slice(0, 60))} placeholder="Buscar por número o nombre" className="pl-9" />
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-600">
-            <input type="checkbox" checked={verRetirados} onChange={(e) => setVerRetirados(e.target.checked)} className="size-4 accent-emerald-700" />
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[15px] text-gray-600">
+            <input type="checkbox" checked={verRetirados} onChange={(e) => setVerRetirados(e.target.checked)} className="size-5 accent-anil-700" />
             Ver retirados
           </label>
         </div>
@@ -166,14 +166,27 @@ export default function Ahorradores() {
               </thead>
               <tbody>
                 {orden.filas.map(({ p, ahorro, deuda }) => (
-                  <tr key={p.libreta} onClick={() => navegar(`/libreta/${p.libreta}`)} className="cursor-pointer">
+                  <tr
+                    key={p.libreta}
+                    onClick={() => navegar(`/libreta/${p.libreta}`)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        navegar(`/libreta/${p.libreta}`)
+                      }
+                    }}
+                    tabIndex={0}
+                    aria-label={`Abrir la libreta de ${p.nombre}`}
+                    className="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-anil-600"
+                  >
                     <td className="pl-5 font-medium tabular-nums text-gray-500">{p.libreta}</td>
                     <td className="font-medium text-gray-900">
                       {p.nombre} {!p.activo && <Insignia color="rojo">Retirado</Insignia>}
                     </td>
-                    <td className="hidden sm:table-cell text-gray-500 tabular-nums">{p.telefono}</td>
+                    <td className="hidden sm:table-cell text-gray-600 tabular-nums">{p.telefono || <span className="text-gray-600">—</span>}</td>
                     <td className="num">{q(ahorro)}</td>
-                    <td className={`num pr-5 ${deuda > 0 ? 'text-amber-700 font-medium' : 'text-gray-300'}`}>{deuda > 0 ? q(deuda) : '—'}</td>
+                    <td className={`num pr-5 ${deuda > 0 ? 'text-maiz-700 font-medium' : 'text-gray-500'}`}>{deuda > 0 ? q(deuda) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -214,6 +227,7 @@ function siguienteLibreta(personas: Persona[]): number {
 function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean; onCerrar: () => void; existentes: Persona[]; onHecho: (m: string) => void }) {
   const [lista, setLista] = useState<Pick<Persona, 'libreta' | 'nombre'>[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [importando, setImportando] = useState(false)
   const ya = new Set(existentes.map((p) => p.libreta))
   const nuevos = (lista ?? []).filter((p) => !ya.has(p.libreta))
 
@@ -226,11 +240,15 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
   return (
     <Modal abierto={abierto} onCerrar={cerrar} titulo="Importar ahorradores desde Excel" ancho="max-w-2xl">
       <div className="space-y-4">
-        <p className="text-sm text-gray-600">
+        <p className="text-[15px] text-gray-600">
           Elija un Excel como <b>“LISTADO DE AHORRADORAS”</b>. Se toma la columna <b>No</b> como número de libreta y <b>Nombres</b> como nombre. Los
           números que ya existen no se tocan.
         </p>
+        <label htmlFor="importar-archivo" className="block text-[15px] font-semibold text-gray-900">
+          Archivo de Excel
+        </label>
         <input
+          id="importar-archivo"
           type="file"
           accept=".xlsx,.xls,.xlsb,.csv"
           onChange={async (e) => {
@@ -245,7 +263,7 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
               setError(`No se pudo leer el archivo: ${(err as Error).message}`)
             }
           }}
-          className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-800"
+          className="block w-full text-[15px] file:mr-3 file:rounded-md file:border-0 file:bg-anil-50 file:px-4 file:py-2 file:font-semibold file:text-anil-800"
         />
         {error && <Aviso tipo="error">{error}</Aviso>}
         {lista && lista.length > 0 && (
@@ -254,14 +272,14 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
               Encontré <b>{lista.length}</b> personas. <b>{nuevos.length}</b> son nuevas
               {lista.length - nuevos.length > 0 && `, ${lista.length - nuevos.length} ya estaban`}. Revise los nombres; después puede corregirlos uno por uno.
             </Aviso>
-            <div className="max-h-72 overflow-y-auto rounded-xl border">
+            <div className="max-h-72 overflow-y-auto rounded-md border">
               <table className="tabla">
                 <tbody>
                   {lista.map((p) => (
                     <tr key={p.libreta} className={ya.has(p.libreta) ? 'opacity-40' : ''}>
                       <td className="w-14 text-center font-bold">{p.libreta}</td>
                       <td>{p.nombre}</td>
-                      <td className="text-xs text-gray-500">{ya.has(p.libreta) ? 'ya existe' : 'nuevo'}</td>
+                      <td className="text-[13px] text-gray-500">{ya.has(p.libreta) ? 'ya existe' : 'nuevo'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -271,18 +289,29 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
               grande
               className="w-full"
               disabled={!nuevos.length}
+              cargando={importando}
               onClick={async () => {
-                // Los que vienen del listado son integrantes desde el inicio del ciclo
-                const { fechaInicio } = await obtenerAjustes()
-                const ingreso = hoyISO() < fechaInicio ? fechaInicio : hoyISO()
-                await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: ingreso })))
-                await anotar('persona', `Importó ${nuevos.length} ahorradores desde Excel (libretas ${nuevos[0].libreta} a ${nuevos[nuevos.length - 1].libreta})`)
-                onHecho(`Se importaron ${nuevos.length} ahorradores`)
-                cerrar()
+                if (importando) return
+                setImportando(true)
+                setError(null)
+                try {
+                  // Los que vienen del listado son integrantes desde el inicio del ciclo
+                  const { fechaInicio } = await obtenerAjustes()
+                  const ingreso = hoyISO() < fechaInicio ? fechaInicio : hoyISO()
+                  await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: ingreso })))
+                  await anotar('persona', `Importó ${nuevos.length} ahorradores desde Excel (libretas ${nuevos[0].libreta} a ${nuevos[nuevos.length - 1].libreta})`)
+                  onHecho(`Se importaron ${nuevos.length} ahorradores`)
+                  cerrar()
+                } catch (err) {
+                  setError(`No se pudo importar: ${(err as Error).message || 'error desconocido'}. No se guardó nada; intente de nuevo.`)
+                } finally {
+                  setImportando(false)
+                }
               }}
             >
               Importar {nuevos.length} ahorradores
             </Boton>
+            {!nuevos.length && <p className="text-center text-[14px] text-gray-600">No hay nada que importar: todas las libretas de este archivo ya existen.</p>}
           </>
         )}
       </div>

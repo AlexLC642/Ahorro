@@ -1,8 +1,69 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/inter';
+@import '@fontsource-variable/archivo/wdth.css';
+
+/* Computadora con pantalla baja (laptops, ventanas a media altura): la entrada se compacta */
+@custom-variant bajo (@media (min-width: 640px) and (max-height: 940px));
+/* Laptops de 768px de alto o menos: la marca pasa a una sola fila y el teclado se acorta */
+@custom-variant muybajo (@media (min-width: 640px) and (max-height: 800px));
 
 @theme {
-  --font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Archivo Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /*
+   * Telar del grupo: los colores son hilos. Cada sección es dueña de un color entero.
+   * "emerald" se reemplazó por "anil" (añil): el color de las acciones principales.
+   */
+  --color-anil-50: #eeedf8;
+  --color-anil-100: #dedcf1;
+  --color-anil-200: #bdbae3;
+  --color-anil-300: #948fcd;
+  --color-anil-400: #6d68b5;
+  --color-anil-500: #4f4a9b;
+  --color-anil-600: #3d3986;
+  --color-anil-700: #302c72;
+  --color-anil-800: #262457;
+  --color-anil-900: #1b1a41;
+
+  --color-grana-50: #fcecec;
+  --color-grana-100: #f6d2d3;
+  --color-grana-200: #eda9ab;
+  --color-grana-600: #c0272e;
+  --color-grana-700: #b3262d;
+  --color-grana-800: #8a1d23;
+
+  --color-jade-50: #e7f3ee;
+  --color-jade-100: #c8e6d9;
+  --color-jade-200: #9dd0bb;
+  --color-jade-600: #138060;
+  --color-jade-700: #0f6e52;
+  --color-jade-800: #0b5440;
+
+  --color-maiz-50: #fdf6e3;
+  --color-maiz-100: #fbe8b6;
+  --color-maiz-200: #f8d684;
+  --color-maiz-400: #f2ab1b;
+  --color-maiz-500: #dc9511;
+  --color-maiz-700: #8a5b00;
+  --color-maiz-900: #3a2900;
+
+  --color-mora-50: #f4ecf7;
+  --color-mora-300: #c99bd8;
+  --color-mora-600: #6a2f80;
+  --color-mora-700: #5b2a6e;
+
+  /* Grises de manta (algodón crudo), un poco cálidos para ir con el fondo */
+  --color-gray-50: #f7f6f3;
+  --color-gray-100: #efeeea;
+  --color-gray-200: #e3e1db;
+  --color-gray-300: #cdcac2;
+  --color-gray-400: #9d9990;
+  --color-gray-500: #6f6b64;
+  --color-gray-600: #57544e;
+  --color-gray-700: #44413c;
+  --color-gray-800: #2d2b28;
+  --color-gray-900: #1d1c22;
+
+  --color-manta: #f1f0ec;
 
   /* Animaciones cortas y suaves: dan fluidez sin hacer esperar */
   /* "backwards": la animación se suelta al terminar (si quedara activa, las ventanas no cubrirían toda la pantalla) */
@@ -12,6 +73,22 @@
   --animate-toast: toast 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   --animate-barra: barra 1.1s ease-in-out infinite;
   --animate-brillo: brillo 1.4s ease-in-out infinite;
+  --animate-sacudir: sacudir 0.4s ease-in-out;
+
+  @keyframes sacudir {
+    0%,
+    100% {
+      transform: none;
+    }
+    20%,
+    60% {
+      transform: translateX(-6px);
+    }
+    40%,
+    80% {
+      transform: translateX(6px);
+    }
+  }
 
   @keyframes entrada {
     from {
@@ -100,6 +177,11 @@
   }
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 html {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation; /* sin zoom por doble toque, como app nativa */
@@ -107,10 +189,358 @@ html {
 }
 
 body {
-  background: #f7f7f5;
+  background: var(--color-manta);
   color: var(--color-gray-900);
   overscroll-behavior-y: contain;
-  font-feature-settings: 'cv11', 'ss01';
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lo que el navegador dibuja solo también lleva los hilos del telar */
+::selection {
+  background: var(--color-maiz-200);
+  color: var(--color-gray-900);
+}
+:focus-visible {
+  outline: 2px solid var(--color-anil-600);
+  outline-offset: 2px;
+}
+input,
+textarea {
+  caret-color: var(--color-grana-700);
+}
+* {
+  scrollbar-color: var(--color-gray-300) transparent;
+}
+
+/*
+ * Orilla: el borde tejido que cierra cada franja de color (rombos pequeños, como el brocado
+ * de las orillas del telar). Solo en los bordes de las franjas, nunca dentro del contenido.
+ */
+.orilla {
+  height: 12px;
+  background: var(--orilla-b);
+}
+.orilla:not(.absolute) {
+  position: relative;
+}
+.orilla::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--orilla-a);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='12'%3E%3Cpath d='M7 1.5 12 6 7 10.5 2 6Z'/%3E%3C/svg%3E") 0 0 / 14px 12px repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='12'%3E%3Cpath d='M7 1.5 12 6 7 10.5 2 6Z'/%3E%3C/svg%3E") 0 0 / 14px 12px repeat-x;
+}
+
+/* Franja de sección: ocupa todo el ancho de la columna de contenido */
+.franja {
+  box-shadow: 0 0 0 100vmax var(--franja);
+  clip-path: inset(0 -100vmax);
+  background: var(--franja);
+}
+
+/* Texto y controles sobre la franja: se ajustan al tono del color de la sección */
+.banda[data-tono='oscuro'] {
+  color: white;
+}
+.banda[data-tono='claro'] {
+  color: var(--color-maiz-900);
+}
+.banda[data-tono='oscuro'] [data-variante='primario'] {
+  background: white;
+  color: var(--franja);
+}
+.banda[data-tono='oscuro'] [data-variante='primario']:hover {
+  background: var(--color-maiz-50);
+}
+.banda[data-tono='oscuro'] [data-variante='secundario'] {
+  background: transparent;
+  color: white;
+  --tw-ring-color: rgb(255 255 255 / 0.45);
+}
+.banda[data-tono='oscuro'] [data-variante='secundario']:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.banda[data-tono='claro'] [data-variante='secundario'] {
+  background: rgb(255 255 255 / 0.55);
+  --tw-ring-color: rgb(58 41 0 / 0.35);
+}
+.banda select {
+  background-color: rgb(255 255 255 / 0.14);
+  color: inherit;
+  border-color: rgb(255 255 255 / 0.4);
+}
+.banda[data-tono='claro'] select {
+  background-color: rgb(255 255 255 / 0.55);
+  border-color: rgb(58 41 0 / 0.3);
+}
+.banda select option {
+  color: var(--color-gray-900);
+}
+.banda :focus-visible {
+  outline-color: white;
+}
+
+/*
+ * Trama: los hilos de color pasan de lado a lado (picks), alternando dos tonos de grana;
+ * en los hilos pares el dibujo se corre medio paso, así se ve el entrecruzado del tejido.
+ */
+.trama {
+  background: repeating-linear-gradient(to top, var(--color-grana-700) 0 4px, var(--color-grana-800) 4px 8px);
+}
+/* Banda de tela (pantalla de entrada): color sólido con el pick de la trama apenas marcado */
+.trama-banda {
+  height: calc(var(--alto) * var(--escala-banda, 1));
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px),
+    var(--banda);
+}
+.trama-par {
+  background-position: 0 4px;
+}
+.trama-hoy {
+  background: repeating-linear-gradient(to top, var(--color-maiz-400) 0 4px, var(--color-maiz-500) 4px 8px);
+}
+
+/* La trama se teje desde abajo una sola vez al abrir el Inicio (el momento de movimiento de la app) */
+.tejer {
+  transform-origin: bottom;
+  animation: tejer 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+@keyframes tejer {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* Pantalla de entrada: el fondo añil es la urdimbre (hilos finos de arriba abajo, como en el telar) */
+.urdimbre {
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 1px, transparent 1px 16px);
+}
+/*
+ * Pantalla de entrada: movimiento.
+ * El único momento de autor de la app fuera del Inicio: la banda se teje pasada por pasada,
+ * como la lanzadera, que va y viene (una pasada entra por la izquierda, la siguiente por la derecha).
+ * Escala de tiempos de transitions.dev: 250ms para pasos y cambios de tamaño, 500ms para revelar,
+ * curva de salida suave cubic-bezier(0.22, 1, 0.36, 1).
+ */
+.acceso {
+  --acceso-curva: cubic-bezier(0.22, 1, 0.36, 1);
+  --acceso-paso: 250ms;
+  --acceso-revelar: 500ms;
+  /* En el celular la banda es más angosta y va entera entre la marca y la página (96px con sus orillas) */
+  --escala-banda: 0.45;
+}
+@media (min-width: 1024px) {
+  .acceso {
+    --escala-banda: 1;
+  }
+}
+
+/*
+ * La libreta abierta: el forro es la misma tela grana de la banda (con la pasada marcada),
+ * las páginas son papel plano y el lomo va cosido con puntadas grana.
+ */
+.forro {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, rgb(0 0 0 / 0.14) 3px 4px),
+    var(--color-grana-700);
+}
+/* Renglones del papel: una línea cada 64px, la misma altura de cada nombre en la lista */
+.renglones {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 63px, var(--color-gray-100) 63px 64px);
+}
+/* Puntadas del lomo */
+.lomo {
+  width: 2px;
+  background: repeating-linear-gradient(to bottom, var(--color-grana-700) 0 9px, transparent 9px 16px);
+}
+.libreta {
+  perspective: 2600px;
+}
+/* La hoja izquierda (con su mitad del forro) gira sobre el lomo: al abrir la app la libreta está cerrada y se abre */
+.hoja-izq {
+  /* Encima de la hoja derecha: cerrada, la tapa queda sobre ella */
+  z-index: 1;
+  transform-origin: right center;
+  transform-style: preserve-3d;
+  animation: abrir-libreta 0.95s var(--acceso-curva) 0.75s backwards;
+}
+.hoja-izq > .cara {
+  backface-visibility: hidden;
+}
+.hoja-izq > .tapa {
+  backface-visibility: hidden;
+  transform: rotateY(180deg);
+}
+@keyframes abrir-libreta {
+  from {
+    transform: rotateY(180deg);
+  }
+}
+/* En computadora las páginas tienen tamaño fijo, como un cuaderno: no cambian de alto entre pasos */
+@media (min-width: 1024px) {
+  .pagina-der {
+    height: 100% !important;
+  }
+}
+
+/* Cada pasada de la banda se teje sola; --i marca su turno y data-lado de dónde sale la lanzadera */
+.pasada {
+  animation: tejer-izq 0.9s var(--acceso-curva) backwards;
+  animation-delay: calc(140ms + var(--i) * 70ms);
+}
+.pasada[data-lado='der'] {
+  animation-name: tejer-der;
+}
+@keyframes tejer-izq {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes tejer-der {
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+
+/* La marca (ícono, nombre, fecha) sube y se enfoca por partes, 80ms entre una y otra */
+.revelar {
+  animation: revelar var(--acceso-revelar) var(--acceso-curva) backwards;
+  animation-delay: calc(var(--i, 0) * 80ms);
+}
+@keyframes revelar {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(3px);
+  }
+}
+
+/* La libreta sube cuando la banda ya va a la mitad, y termina de aparecer antes de abrirse (sin tapa transparente) */
+.animate-entrada-tarde {
+  animation: entrada-tarde 0.4s var(--acceso-curva) 0.3s backwards;
+}
+@keyframes entrada-tarde {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* La tarjeta cambia de alto con suavidad al pasar de un paso a otro */
+.tarjeta-acceso {
+  transition: height var(--acceso-paso) var(--acceso-curva);
+}
+
+/* Cambio de paso (elegir ↔ PIN): entra 8px desde el lado al que se avanza, con un leve desenfoque */
+.paso {
+  animation: paso var(--acceso-paso) var(--acceso-curva) backwards;
+}
+@keyframes paso {
+  from {
+    opacity: 0;
+    transform: translateX(var(--paso-desde, 8px));
+    filter: blur(3px);
+  }
+}
+
+/* Rombo del PIN: al escribir un número el hilo se anuda (crece desde pequeño, sin rebote) */
+.rombo-pin {
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.rombo-pin[data-lleno] {
+  animation: anudar 200ms var(--acceso-curva);
+}
+@keyframes anudar {
+  from {
+    scale: 0.4;
+  }
+}
+/* PIN correcto: los rombos se tiñen de jade uno tras otro */
+.rombo-pin[data-exito] {
+  transition-delay: calc(var(--i) * 40ms);
+}
+
+/* PIN equivocado: sacudida corta con rebote (6px, 6px, 4px; 280ms), de transitions.dev */
+.sacudir-pin {
+  animation: sacudir-pin 280ms linear;
+}
+@keyframes sacudir-pin {
+  0% {
+    transform: translateX(0);
+    animation-timing-function: var(--acceso-curva);
+  }
+  28.57% {
+    transform: translateX(6px);
+    animation-timing-function: var(--acceso-curva);
+  }
+  57.14% {
+    transform: translateX(-6px);
+    animation-timing-function: var(--acceso-curva);
+  }
+  78.57% {
+    transform: translateX(4px);
+    animation-timing-function: var(--acceso-curva);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pasada,
+  .revelar,
+  .paso,
+  .hoja-izq,
+  .animate-entrada-tarde,
+  .rombo-pin,
+  .sacudir-pin {
+    animation: none !important;
+  }
+  .tarjeta-acceso {
+    transition: none;
+  }
+}
+
+/* Listas largas (cobro): barra vertical siempre visible, con los colores de la app */
+.lista-desplazable {
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: var(--color-gray-400) var(--color-gray-100);
+}
+.lista-desplazable::-webkit-scrollbar {
+  width: 12px;
+}
+.lista-desplazable::-webkit-scrollbar-track {
+  background: var(--color-gray-100);
+}
+.lista-desplazable::-webkit-scrollbar-thumb {
+  background: var(--color-gray-400);
+  border: 3px solid var(--color-gray-100);
+  border-radius: 6px;
+}
+.lista-desplazable::-webkit-scrollbar-thumb:hover {
+  background: var(--color-gray-600);
+}
+
+/* La barra de llegadas se teje de izquierda a derecha al aparecer */
+.tejer-lado {
+  transform-origin: left;
+  animation: tejer-lado 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+@keyframes tejer-lado {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Títulos de franja y números grandes: Archivo angosto */
+.angosta {
+  font-stretch: 78%;
 }
 
 /* Elementos fijos abajo que deben quedar arriba de la barra de pestañas */
@@ -128,24 +558,47 @@ input[type='number'] {
   -moz-appearance: textfield;
 }
 
-/* Tablas: limpias, con encabezado discreto */
-.tabla {
-  @apply w-full text-sm border-collapse;
-}
-.tabla th {
-  @apply text-xs font-medium text-gray-500 text-left px-3 py-2.5 border-b border-gray-200 whitespace-nowrap;
-}
-.tabla td {
-  @apply px-3 py-2.5 border-b border-gray-100;
-}
-.tabla tbody tr:hover td {
-  @apply bg-gray-50/70;
-}
-.tabla tfoot td {
-  @apply border-b-0 border-t border-gray-200 bg-gray-50/70;
-}
-.num {
-  @apply text-right tabular-nums whitespace-nowrap;
+/* Tablas: como el listado de papel, renglones finos y números alineados.
+   Van en la capa de componentes para que las clases de cada celda (pl-5, pr-5…) sí apliquen. */
+@layer components {
+  .tabla {
+    @apply w-full text-[15px] border-collapse;
+  }
+  .tabla th {
+    @apply text-[13px] font-semibold text-gray-600 text-left px-3 py-2.5 border-b border-gray-300 whitespace-nowrap;
+  }
+  .tabla td {
+    @apply px-3 py-2.5 border-b border-gray-100;
+  }
+  .tabla tbody tr:hover td {
+    @apply bg-gray-50;
+  }
+  .tabla tfoot td {
+    @apply border-b-0 border-t-2 border-gray-900 bg-gray-50;
+  }
+  .tabla th.num,
+  .tabla td.num,
+  .num {
+    @apply text-right tabular-nums whitespace-nowrap;
+  }
+  /* Encabezado de grupo (Caja Grande / Caja Chica) sobre sus columnas */
+  .tabla th.grupo {
+    @apply text-center text-[12px] font-semibold uppercase tracking-[0.04em] text-gray-700 pb-1.5 border-b-2;
+  }
+  /* Línea fina que separa grupos de columnas */
+  .tabla .sep {
+    box-shadow: inset 1px 0 0 var(--color-gray-200);
+  }
+  /* Tablas anchas: la columna de quién es se queda fija al desplazar de lado (celular) */
+  .tabla-fija th:first-child,
+  .tabla-fija td:first-child {
+    @apply sticky left-0 z-[1] bg-white;
+    box-shadow: inset -1px 0 0 var(--color-gray-200);
+  }
+  .tabla-fija tbody tr:hover td:first-child,
+  .tabla-fija tfoot td:first-child {
+    @apply bg-gray-50;
+  }
 }
 
 @media print {

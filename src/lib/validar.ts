@@ -72,7 +72,6 @@ export function validarPlazo(p: number | ''): string | null {
 
 export function validarAjustes(a: Ajustes): string | null {
   if (!a.nombreGrupo.trim()) return 'Escriba el nombre del grupo.'
-  if (!/^\d{4,8}$/.test(a.pinAdmin)) return 'El PIN debe tener de 4 a 8 números.'
   for (const [f, n] of [
     [a.fechaInicio, 'la fecha de inicio'],
     [a.fechaCierre, 'la fecha de cierre'],
@@ -87,8 +86,8 @@ export function validarAjustes(a: Ajustes): string | null {
   const montos: [number, string][] = [
     [a.ahorroMin, 'el ahorro mínimo'],
     [a.ahorroMax, 'el ahorro máximo'],
-    [a.cuotaCajaChica, 'la cuota de caja chica'],
-    [a.cuotaRifa, 'la rifa'],
+    [a.cuotaCajaChica, 'la multa semanal (caja chica)'],
+    [a.cuotaRifa, 'la multa semanal (rifa)'],
     [a.prestamoMin, 'el préstamo mínimo'],
     [a.prestamoMax, 'el préstamo máximo'],
     [a.saldoInicial ?? 0, 'el dinero en caja al empezar'],

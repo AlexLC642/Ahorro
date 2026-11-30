@@ -4,10 +4,10 @@
  * la hace el propio celular. Solo funciona en HTTPS (Vercel) o en localhost.
  *
  * La llave queda guardada en ESTE aparato, por eso su identificador se guarda en localStorage
- * y no en la base de datos (que viaja en los respaldos a otros aparatos).
+ * y no en la base de datos (que viaja en los respaldos a otros aparatos). Cada usuario tiene la suya.
  */
 
-const CLAVE = 'llave-biometria'
+const clave = (usuarioId: number) => `llave-biometria-${usuarioId}`
 
 const aBase64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
 const deBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
@@ -21,29 +21,29 @@ export async function biometriaDisponible(): Promise<boolean> {
   }
 }
 
-export function llaveGuardada(): string | null {
+export function llaveGuardada(usuarioId: number): string | null {
   try {
-    return localStorage.getItem(CLAVE)
+    return localStorage.getItem(clave(usuarioId))
   } catch {
     return null
   }
 }
 
-export function olvidarBiometria() {
+export function olvidarBiometria(usuarioId: number) {
   try {
-    localStorage.removeItem(CLAVE)
+    localStorage.removeItem(clave(usuarioId))
   } catch {
     /* ignorar */
   }
 }
 
 /** Pide la huella/rostro una vez para crear la llave en este aparato. */
-export async function activarBiometria(nombreGrupo: string): Promise<void> {
+export async function activarBiometria(nombreGrupo: string, usuarioId: number, nombreUsuario: string): Promise<void> {
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge: azar(32),
       rp: { name: nombreGrupo },
-      user: { id: azar(16), name: 'administrador', displayName: `Administrador · ${nombreGrupo}` },
+      user: { id: azar(16), name: nombreUsuario, displayName: `${nombreUsuario} · ${nombreGrupo}` },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },
         { type: 'public-key', alg: -257 },
@@ -54,12 +54,12 @@ export async function activarBiometria(nombreGrupo: string): Promise<void> {
     },
   })) as PublicKeyCredential | null
   if (!cred) throw new Error('No se creó la llave.')
-  localStorage.setItem(CLAVE, aBase64(cred.rawId))
+  localStorage.setItem(clave(usuarioId), aBase64(cred.rawId))
 }
 
 /** Pide la huella/rostro. Devuelve true si la persona se verificó. */
-export async function verificarBiometria(): Promise<boolean> {
-  const id = llaveGuardada()
+export async function verificarBiometria(usuarioId: number): Promise<boolean> {
+  const id = llaveGuardada(usuarioId)
   if (!id) return false
   try {
     const r = await navigator.credentials.get({
@@ -73,5 +73,34 @@ export async function verificarBiometria(): Promise<boolean> {
     return !!r
   } catch {
     return false
+  }
+}
+
+/** true si este navegador permite huella/rostro aquí (necesita https o localhost) */
+export function contextoSeguro(): boolean {
+  return typeof window !== 'undefined' && window.isSecureContext && !!window.PublicKeyCredential
+}
+
+/**
+ * Entrar sin elegir nombre: el celular pide la huella o el rostro y responde con la llave
+ * que se usó; así se sabe quién es. Devuelve el id del usuario o null.
+ */
+export async function identificarConBiometria(usuarioIds: number[]): Promise<number | null> {
+  const pares = usuarioIds.map((id) => [id, llaveGuardada(id)] as const).filter((p): p is readonly [number, string] => !!p[1])
+  if (!pares.length) return null
+  try {
+    const r = (await navigator.credentials.get({
+      publicKey: {
+        challenge: azar(32),
+        allowCredentials: pares.map(([, k]) => ({ type: 'public-key' as const, id: deBase64(k) })),
+        userVerification: 'required',
+        timeout: 60000,
+      },
+    })) as PublicKeyCredential | null
+    if (!r) return null
+    const usada = aBase64(r.rawId)
+    return pares.find(([, k]) => k === usada)?.[0] ?? null
+  } catch {
+    return null
   }
 }

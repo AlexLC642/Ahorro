@@ -33,9 +33,29 @@ y el teléfono no borra los datos.
 
 ## Cómo se usa
 
-- **Hoy**: escribir el número de libreta → Enter → ahorro → Enter. En la misma pantalla se cobran
+- **Acceso**: la primera vez se crea el **administrador** (nombre + PIN de 4 a 6 números). Después, cada
+  persona elige su nombre y escribe su PIN (o usa **huella / Face ID**, que se activa en *Mi cuenta*).
+  La sesión se cierra sola tras 30 minutos sin uso. Los usuarios viven en el aparato (no hace falta internet).
+- **Roles**: el **cobrador** ve el inicio, registra llegadas y cobros, **da préstamos**, cobra intereses y abonos,
+  inscribe ahorradores y consulta los reportes (solo ve su propio historial y lo que él cobró). **No puede borrar nada**;
+  si corrige una llegada del día queda anotado. El **administrador** además borra/corrige, cierra el día, ve el historial
+  de todos y lo que cobró cada cobrador, y maneja Ajustes y Usuarios. En su Inicio ve las correcciones de los cobradores.
+- **Caja Chica y Caja Grande**: cada una es su propia sección (Préstamos → Caja Chica / Caja Grande) con sus cifras,
+  sus préstamos y su **historial** (cada préstamo, pago y borrado con fecha, hora y quién lo registró), en PDF y Excel.
+- **Calendario** (menú Consultas → Calendario; en el celular desde Inicio o *Mi cuenta*): las reuniones del ciclo por mes;
+  cada viernes es un cuadro (lleno = hecha, maíz = hoy, punteado = por venir, tachado = cancelada, rombo = feriado o movida).
+  Al tocarlo se ve el detalle y se abre el cobro de ese día. Todos lo ven; solo el administrador cambia días o cancela.
+- **Expediente**: en la libreta de cada integrante, la pestaña *Historial* muestra todo lo que se hizo con esa persona.
+- **Huella o rostro**: después de entrar con PIN la app ofrece vincularla (una vez); también en Ajustes → Respaldo y celular
+  o en *Mi cuenta*. Luego, en la pantalla de entrada, **“Entrar con huella o rostro”** reconoce a la persona sin elegir nombre.
+  Solo funciona en **https** (publicada en Vercel) o en **localhost**; abierta por `http://192.168…` (con `--host`) el navegador no lo permite.
+- **Constancia**: cada préstamo, pago, llegada, multa, salida e inscripción guarda **quién lo registró**, y el
+  historial muestra “Hecho por …” (se puede filtrar por usuario y exportar).
+- **Diseño**: estilo “Telar del grupo” (ver `DESIGN.md` y `PRODUCT.md`).
+- **Inicio**: indicadores del grupo (ahorro del ciclo, disponible en caja, por cobrar, ganancia, asistencia,
+  atrasados, multas), ahorro por reunión, pendientes y actividad reciente.
+- **Cobro del día**: escribir el número de libreta → Enter → ahorro → Enter. En la misma pantalla se cobran
   multas pendientes, intereses y abonos de préstamos.
-- **🔒 Admin**: PIN (inicial `1234`, cámbielo en Ajustes) o **huella / Face ID** (se activa en Ajustes → Celular).
 - **Respaldo**: Ajustes → *Descargar respaldo*, cada semana. Los datos viven solo en el aparato.
 - **Caja**: Reportes → Caja muestra, día por día, lo que entró, lo que salió y lo disponible para prestar. Ahí se registran las salidas de dinero (gastos, devolución de ahorro). Al dar un préstamo se ve el disponible de esa fecha.
 - **Reportes (PDF y Excel)**: listado de la semana, reporte por mes o del ciclo (lo que entró, lo acumulado y a quién pertenece cada cosa), cierre y reparto, historial de todo lo que se hizo, estado de cuenta de cada libreta, lista de ahorradores, préstamos y calendario.
