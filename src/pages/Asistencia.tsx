@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useSearchParams } from 'react-router-dom'
-import { anotar, db, type Asistencia as TAsistencia, type Multa, type PagoPrestamo, type Persona, type Sesion } from '../db'
+import { anotar, db, multaSemanal, type Asistencia as TAsistencia, type Multa, type PagoPrestamo, type Persona, type Sesion } from '../db'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useReloj, useToast } from '../lib/hooks'
 import { aISO, fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
@@ -450,7 +450,7 @@ function CerrarDia({
   if (sesion.estado === 'cerrada') {
     return (
       <Modal abierto={abierto} onCerrar={onCerrar} titulo="Reabrir el día">
-        <p className="mb-4 text-gray-700">El día se volverá a abrir para hacer cambios. Las multas por no asistir que ya se pusieron se mantienen (se quitan solas si la persona se registra).</p>
+        <p className="mb-4 text-gray-700">El día se volverá a abrir para hacer cambios. Las multas de quienes faltaron (semanal Q5 + no vino Q2) se mantienen; se quitan solas si la persona se registra en esta reunión.</p>
         {error && (
           <div className="mb-4">
             <Aviso tipo="error">{error}</Aviso>
@@ -492,7 +492,7 @@ function CerrarDia({
             <label className="flex items-center gap-3">
               <input type="checkbox" checked={multar} onChange={(e) => setMultar(e.target.checked)} className="size-5 shrink-0 accent-anil-700" />
               <span>
-                Poner multa <b>“No asistió” ({q(ajustes.multas.no_asistio)})</b> a quienes faltaron. Quedará pendiente para cobrarse la próxima vez.
+                Poner a quienes faltaron la <b>multa semanal ({q(multaSemanal(ajustes))})</b> más <b>“No asistió” ({q(ajustes.multas.no_asistio)})</b>, en total <b>{q(multaSemanal(ajustes) + ajustes.multas.no_asistio)}</b>. Quedará pendiente para cobrarse la próxima vez.
               </span>
             </label>
           </>
@@ -505,22 +505,20 @@ function CerrarDia({
           onClick={() =>
             correr(async () => {
             await db.transaction('rw', db.multas, db.sesiones, async () => {
-              if (multar && ajustes.multas.no_asistio > 0) {
-                const ya = new Set(
-                  (await db.multas.where({ sesionId: sesion.id! }).filter((m) => m.tipo === 'no_asistio').toArray()).map((m) => m.libreta),
-                )
-                await db.multas.bulkAdd(
-                  ausentes
+              if (multar) {
+                // Quien falta debe la multa semanal (Q5) y la de no asistir (Q2); cada una se crea una sola vez por reunión
+                const existentes = await db.multas.where({ sesionId: sesion.id! }).toArray()
+                const crear = (tipo: 'semanal' | 'no_asistio', monto: number, descripcion: string) => {
+                  if (!(monto > 0)) return []
+                  const ya = new Set(existentes.filter((m) => m.tipo === tipo).map((m) => m.libreta))
+                  return ausentes
                     .filter((p) => !ya.has(p.libreta))
-                    .map((p) => ({
-                      libreta: p.libreta,
-                      sesionId: sesion.id!,
-                      tipo: 'no_asistio' as const,
-                      descripcion: `No asistió (${fechaMedia(sesion.fecha)})`,
-                      monto: ajustes.multas.no_asistio,
-                      pagada: false,
-                    })),
-                )
+                    .map((p) => ({ libreta: p.libreta, sesionId: sesion.id!, tipo, descripcion, monto, pagada: false }))
+                }
+                await db.multas.bulkAdd([
+                  ...crear('semanal', multaSemanal(ajustes), `Multa semanal (faltó ${fechaMedia(sesion.fecha)})`),
+                  ...crear('no_asistio', ajustes.multas.no_asistio, `No asistió (${fechaMedia(sesion.fecha)})`),
+                ])
               }
               await db.sesiones.update(sesion.id!, { estado: 'cerrada' })
             })
@@ -528,7 +526,7 @@ function CerrarDia({
               'reunion',
               `Cerró el día ${fechaCorta(sesion.fecha)}: llegaron ${presentes.size} de ${activos.length}` +
                 (multar && ausentes.length
-                  ? `; multa por no asistir a ${ausentes.length}${ausentes.length <= 15 ? ` (libretas ${ausentes.map((p) => p.libreta).join(', ')})` : ' (ver detalle en Reportes → Por mes)'}`
+                  ? `; multas por faltar (semanal + no vino) a ${ausentes.length}${ausentes.length <= 15 ? ` (libretas ${ausentes.map((p) => p.libreta).join(', ')})` : ' (ver detalle en Reportes → Por mes)'}`
                   : ''),
             )
             onCerrar()

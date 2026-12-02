@@ -39,13 +39,17 @@ export interface Asistencia {
   rifa: number
   tarde: boolean
   nota?: string
+  /** Parte de `ahorro` que corresponde a semanas anteriores en que faltó (ya está incluida en `ahorro`) */
+  ahorroAtrasado?: number
+  /** Sesiones (semanas) que cubre ese ahorro atrasado */
+  ahorroAtrasadoDe?: number[]
   /** Quién lo registró en la app (nombre del usuario) */
   registradoPor?: string
   /** Fecha y hora exacta en que se registró (ISO) */
   registradoEn?: string
 }
 
-export type TipoMulta = 'tarde' | 'no_asistio' | 'no_ahorro' | 'sin_libreta' | 'perdida_libreta' | 'otra'
+export type TipoMulta = 'semanal' | 'tarde' | 'no_asistio' | 'no_ahorro' | 'sin_libreta' | 'perdida_libreta' | 'otra'
 
 /** Multa: puede quedar pendiente y pagarse en otra sesión. */
 export interface Multa {
@@ -118,7 +122,7 @@ export interface Ajustes {
   ahorroMax: number
   cuotaCajaChica: number
   cuotaRifa: number
-  multas: Record<Exclude<TipoMulta, 'otra'>, number>
+  multas: Record<Exclude<TipoMulta, 'otra' | 'semanal'>, number>
   tasaChica: number
   tasaGrande: number
   plazoChica: number
@@ -137,6 +141,8 @@ export interface Ajustes {
     incluirCuotasCaja: boolean // los Q4 semanales de caja chica también se reparten
     incluirMultas: boolean
     incluirRifa: boolean
+    /** Los Q2 de llegar tarde y faltar son una ganancia aparte: solo para quienes prestaron de Caja Chica */
+    extrasSoloCajaChica: boolean
   }
 }
 
@@ -173,6 +179,7 @@ export const AJUSTES_INICIALES: Ajustes = {
     incluirCuotasCaja: true,
     incluirMultas: true,
     incluirRifa: true,
+    extrasSoloCajaChica: true,
   },
 }
 
@@ -185,6 +192,7 @@ export function multaSemanal(a: Pick<Ajustes, 'cuotaCajaChica' | 'cuotaRifa'>): 
 }
 
 export const NOMBRE_MULTA: Record<TipoMulta, string> = {
+  semanal: 'Multa semanal',
   tarde: 'Llegó tarde',
   no_asistio: 'No asistió',
   no_ahorro: 'No ahorró',

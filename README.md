@@ -23,6 +23,11 @@ corepack pnpm iconos      # regenerar los íconos PNG si cambia public/icon.svg
 3. Cada vez que se suba un cambio a GitHub, Vercel publica la nueva versión sola,
    y los celulares se actualizan solos la próxima vez que abran la app con internet.
 
+**Importante sobre los datos:** publicar la app no publica ni sincroniza los registros
+del grupo. Ahorros, préstamos, usuarios y PIN se guardan en el navegador de cada aparato;
+cada celular tiene sus propios datos. Para que varias personas compartan los mismos
+registros se necesitaría agregar un servidor, una base de datos y acceso multiusuario.
+
 ## Instalar en el celular
 
 - **Android (Chrome):** abrir el link → botón *Instalar* (o menú ⋮ → *Instalar app*).
@@ -63,12 +68,19 @@ y el teléfono no borra los datos.
 
 ## Reglas del grupo que aplica la app
 
-- Ahorro semanal Q30–Q200 · caja chica Q4 · rifa Q1 · reunión los viernes 2:00–3:00 pm.
-- Multas: tarde Q2 · no asistir Q2 (al cerrar el día) · no ahorrar Q3 (opcional) · sin libreta Q5 · pérdida de libreta Q50.
-- Préstamos: interés 5 % mensual sobre lo que se debe (Q1,000 → Q50 al mes), plazo 3 meses en caja chica,
+- Ahorro semanal Q30–Q200 · reunión los viernes, cobro de 2:00 a 4:00 pm (desde las 3:01 es tarde).
+- Multa semanal Q5 para todos los que llegan (Q4 caja chica + Q1 rifa) · llegar tarde +Q2.
+- Quien falta debe Q5 + Q2 por esa semana (se anotan al cerrar el día). Cuando regresa, la app le
+  pregunta si paga la multa de esa semana y si se pone al día con el ahorro de esa semana.
+- Otras multas, solo si aplican: no ahorrar Q3 · sin libreta Q5 · pérdida de libreta Q50.
+- Préstamos: interés 5 % mensual sobre lo que se debe (Q1,000 → Q50 al mes), plazo 3 meses,
   interés doble si se atrasa, reestructuración (el último interés va a caja chica).
-- Cierre: se reparte entre todos los intereses de caja chica + caja chica + rifa + multas;
-  los intereses de caja grande se devuelven a quien los pagó; quien se retira recibe solo su ahorro.
+- Cierre:
+  - Entre todos: intereses de caja chica + multa semanal + las otras multas.
+  - Los Q2 de llegar tarde y de faltar son la ganancia: se reparten solo entre quienes
+    prestaron de caja chica.
+  - Los intereses de caja grande se devuelven a quien los pagó; quien se retira recibe solo su ahorro.
+  - A lo que se entrega se le descuenta lo que la persona deba.
 
 ## Tecnologías
 

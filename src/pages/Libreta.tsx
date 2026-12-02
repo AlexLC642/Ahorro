@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { anotar, db, NOMBRE_MULTA, type TipoMulta, selloCobro } from '../db'
+import { anotar, db, multaSemanal, NOMBRE_MULTA, type TipoMulta, selloCobro } from '../db'
 import { validarFecha, validarMonto } from '../lib/validar'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
-import { fechaCorta, hoyISO, normalizar, q, sumar } from '../lib/formato'
+import { fechaCorta, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
 import { ordenarSesiones } from '../lib/sesiones'
 import { calcularCierre } from '../lib/cierre'
 import { descargarPDF } from '../lib/pdf'
@@ -85,6 +85,14 @@ export default function Libreta() {
   const porSesion = new Map(asistencias.map((a) => [a.sesionId, a]))
   const hoy = hoyISO()
   const sesiones = ordenarSesiones(d.sesiones).filter((s) => s.estado !== 'cancelada')
+
+  // Semanas que faltó y luego se pusieron al día: semana -> en qué reunión y cuánto
+  const alDia = new Map<number, { fecha: string; monto: number }>()
+  for (const a of asistencias) {
+    const de = a.ahorroAtrasadoDe ?? []
+    const f = d.sesiones.find((x) => x.id === a.sesionId)?.fecha ?? ''
+    for (const id of de) alDia.set(id, { fecha: f, monto: redondear((a.ahorroAtrasado ?? 0) / de.length) })
+  }
 
   let acumulado = 0
   const filasAhorro = sesiones.map((s) => {
@@ -168,6 +176,7 @@ export default function Libreta() {
             filas: [
               ['Total ahorrado', miCierre.ahorro],
               ['+ Intereses generados (reparto caja chica)', miCierre.parteReparto],
+              ...(miCierre.parteExtras > 0 ? ([['+ Ganancia de los Q2 (tarde y faltas)', miCierre.parteExtras]] as [string, number][]) : []),
               ['+ Sus intereses de caja grande', miCierre.interesesGrande],
               ['- Lo que debe de préstamos', miCierre.debePrestamos],
               ['- Multas pendientes', miCierre.multasPendientes],
@@ -339,7 +348,15 @@ export default function Libreta() {
                         {fechaCorta(s.fecha)}
                         {s.nota && <span className="ml-1 text-[13px]">({s.nota})</span>}
                       </td>
-                      <td className="num">{a ? q(a.ahorro) : ''}</td>
+                      <td className="num">
+                        {a ? q(a.ahorro) : ''}
+                        {a?.ahorroAtrasado ? <span className="block text-[12px] font-normal text-gray-500">incluye {q(a.ahorroAtrasado)} atrasado</span> : null}
+                        {!a && alDia.get(s.id!) && (
+                          <span className="block text-[12px] font-normal text-gray-600">
+                            Faltó · se puso al día el {fechaCorta(alDia.get(s.id!)!.fecha)} ({q(alDia.get(s.id!)!.monto)})
+                          </span>
+                        )}
+                      </td>
                       <td className="num font-semibold hidden sm:table-cell">{!pendiente ? q(acumulado) : ''}</td>
                       <td className="text-center">
                         {/* Forma del hilo: lleno = vino, punteado = falta capturar, tachado = faltó */}
@@ -478,6 +495,12 @@ export default function Libreta() {
                 </td>
                 <td className="num">{q(miCierre.parteReparto)}</td>
               </tr>
+              {miCierre.parteExtras > 0 && (
+                <tr>
+                  <td>+ Ganancia de los Q2 (tarde y faltas)</td>
+                  <td className="num">{q(miCierre.parteExtras)}</td>
+                </tr>
+              )}
               <tr>
                 <td>+ Sus intereses de caja grande</td>
                 <td className="num">{q(miCierre.interesesGrande)}</td>
@@ -661,7 +684,7 @@ function FormMulta({ libreta, onListo }: { libreta: number; onListo: () => void 
           onChange={(e) => {
             const t = e.target.value as TipoMulta
             setTipo(t)
-            if (t !== 'otra') setMonto(ajustes.multas[t])
+            if (t !== 'otra') setMonto(t === 'semanal' ? multaSemanal(ajustes) : ajustes.multas[t])
           }}
         >
           {(Object.keys(NOMBRE_MULTA) as TipoMulta[]).map((t) => (

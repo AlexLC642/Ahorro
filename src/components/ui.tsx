@@ -452,8 +452,10 @@ export interface Cifra {
   onClick?: () => void
 }
 
-export function Cifras({ items, columnas = 4 }: { items: Cifra[]; columnas?: 2 | 3 | 4 }) {
-  const cols = { 2: 'grid-cols-2', 3: 'grid-cols-2 sm:grid-cols-3', 4: 'grid-cols-2 lg:grid-cols-4' }[columnas]
+export function Cifras({ items, columnas = 4 }: { items: Cifra[]; columnas?: 2 | 3 | 4 | 5 }) {
+  const cols = { 2: 'grid-cols-2', 3: 'grid-cols-2 sm:grid-cols-3', 4: 'grid-cols-2 lg:grid-cols-4', 5: 'grid-cols-2 lg:grid-cols-5' }[columnas]
+  // Con un número impar de cifras, la última ocupa las dos columnas del celular (sin hueco gris)
+  const impar = items.length % 2 === 1
   return (
     <div className={`grid ${cols} gap-px overflow-hidden rounded-md border border-gray-200 bg-gray-200`}>
       {items.map((it, i) => {
@@ -462,7 +464,7 @@ export function Cifras({ items, columnas = 4 }: { items: Cifra[]; columnas?: 2 |
           <Cont
             key={i}
             {...(it.onClick ? { type: 'button' as const, onClick: it.onClick } : {})}
-            className={`bg-white px-4 py-4 sm:px-5 text-left ${it.onClick ? 'cursor-pointer transition-colors hover:bg-gray-50' : ''}`}
+            className={`bg-white px-4 py-4 sm:px-5 text-left ${impar && i === items.length - 1 ? 'col-span-2 lg:col-span-1' : ''} ${it.onClick ? 'cursor-pointer transition-colors hover:bg-gray-50' : ''}`}
           >
             <div className="flex items-center gap-1.5 text-[14px] text-gray-600">
               {it.atencion && <span className="size-2 rotate-45 bg-grana-700" aria-hidden />}

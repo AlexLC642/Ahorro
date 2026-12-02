@@ -849,7 +849,7 @@ function VistaPeriodo({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
                 </tr>
               </thead>
               <tbody>
-                {filas.length === 0 && <SinResultados columnas={7} />}
+                {filas.length === 0 && <SinResultados columnas={8} />}
                 {filas.map((f) => (
                   <tr key={f.persona.libreta} onClick={() => navegar(`/libreta/${f.persona.libreta}`)} className={`cursor-pointer ${f.persona.activo ? '' : 'text-gray-500'}`}>
                     <CeldaQuien p={f.persona} nota={!f.persona.activo && <span className="shrink-0 text-[12px]">retirado</span>} />
@@ -1039,6 +1039,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
       nombre: (f) => f.persona.nombre,
       ahorro: (f) => f.ahorro,
       reparto: (f) => f.parteReparto,
+      extras: (f) => f.parteExtras,
       grande: (f) => f.interesesGrande,
       descuentos: (f) => f.debePrestamos + f.multasPendientes,
       total: (f) => f.totalEntregar,
@@ -1057,7 +1058,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
       mostrar(`No se pudo guardar el cambio: ${(e as Error).message || 'error desconocido'}`)
     }
   }
-  const s = (k: 'ahorro' | 'parteReparto' | 'interesesGrande' | 'debePrestamos' | 'debeGrande' | 'debeChica' | 'multasPendientes' | 'totalEntregar') => sumar(lista, (f) => f[k])
+  const s = (k: 'ahorro' | 'parteReparto' | 'parteExtras' | 'interesesGrande' | 'debePrestamos' | 'debeGrande' | 'debeChica' | 'multasPendientes' | 'totalEntregar') => sumar(lista, (f) => f[k])
   const multasPagadas = (l: number) =>
     sumar(
       d.multas.filter((m) => m.libreta === l && m.pagada),
@@ -1065,6 +1066,11 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
     )
   const semanalEnReparto = ajustes.reparto.incluirCuotasCaja || ajustes.reparto.incluirRifa
   const fondoSemanal = redondear(r.fondo.cuotas + r.fondo.rifa)
+  const q2Aparte = !r.extrasAlGeneral // los Q2 forman su propio fondo
+  const totalRepartir = redondear(r.fondo.total + (q2Aparte ? r.fondo.extras : 0))
+  const esQ2 = (m: (typeof d.multas)[number]) => m.tipo === 'tarde' || m.tipo === 'no_asistio'
+  const mostrarQ2 = r.fondo.extras > 0 || q2Aparte
+  const textoQ2 = 'Ganancia de los Q2 (tarde y faltas)'
 
   const pdf = () =>
     descargarPDF(
@@ -1077,10 +1083,19 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           { etiqueta: 'Intereses Caja Chica', valor: q(r.fondo.intereses) },
           ...(semanalEnReparto ? [{ etiqueta: `Multa semanal (${q(multaSemanal(ajustes))})`, valor: q(fondoSemanal) }] : []),
           ...(ajustes.reparto.incluirMultas ? [{ etiqueta: 'Otras multas cobradas', valor: q(r.fondo.multas) }] : []),
-          { etiqueta: 'Total a repartir', valor: q(r.fondo.total), destacado: true },
+          ...(r.extrasAlGeneral && r.fondo.extras > 0 ? [{ etiqueta: textoQ2, valor: q(r.fondo.extras) }] : []),
+          { etiqueta: 'Total a repartir entre todos', valor: q(r.fondo.total), destacado: true },
           { etiqueta: 'Entre', valor: `${r.elegibles} integrantes` },
           { etiqueta: 'Le toca a cada uno', valor: q(r.parte), destacado: true },
           ...(r.sobrante > 0 ? [{ etiqueta: 'Sobrante por redondeo (queda en caja)', valor: q(r.sobrante) }] : []),
+          ...(q2Aparte
+            ? [
+                { etiqueta: `${textoQ2} · solo quienes prestaron de Caja Chica`, valor: q(r.fondo.extras), destacado: true },
+                { etiqueta: 'Entre', valor: `${r.elegiblesExtras} personas` },
+                { etiqueta: 'Le toca a cada una (Q2)', valor: q(r.parteExtras), destacado: true },
+                ...(r.sobranteExtras > 0 ? [{ etiqueta: 'Sobrante por redondeo de los Q2 (queda en caja)', valor: q(r.sobranteExtras) }] : []),
+              ]
+            : []),
           { etiqueta: 'Total ahorrado', valor: q(s('ahorro')) },
           { etiqueta: 'TOTAL A ENTREGAR', valor: q(s('totalEntregar')), destacado: true },
         ],
@@ -1091,6 +1106,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               { t: 'Nombres' },
               { t: 'Total ahorrado', tipo: 'q' },
               { t: '+ Reparto', tipo: 'q' },
+              { t: '+ Ganancia Q2', tipo: 'q' },
               { t: '+ Intereses C. Grande', tipo: 'q' },
               { t: '- Debe C. Grande', tipo: 'q' },
               { t: '- Debe C. Chica', tipo: 'q' },
@@ -1104,6 +1120,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               f.persona.nombre + (f.persona.activo ? '' : ' (retirado)'),
               f.ahorro,
               f.parteReparto,
+              f.parteExtras,
               f.interesesGrande,
               f.debeGrande,
               f.debeChica,
@@ -1117,6 +1134,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
               'TOTAL',
               s('ahorro'),
               s('parteReparto'),
+              s('parteExtras'),
               s('interesesGrande'),
               s('debeGrande'),
               s('debeChica'),
@@ -1129,7 +1147,11 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         ],
         notas: [
           'Reglas: los intereses de Caja Chica se reparten en partes iguales entre los integrantes; los intereses de Caja Grande se devuelven a quien los pagó; quien se retira a medio año recibe solo lo ahorrado; a lo que se entrega se le descuenta lo que se deba en cada caja.',
+          q2Aparte
+            ? `Los Q2 cobrados por llegar tarde y por faltar (${q(r.fondo.extras)}) se reparten solo entre las ${r.elegiblesExtras} personas que prestaron de Caja Chica.`
+            : '',
           r.sobrante > 0 ? `Sobran ${q(r.sobrante)} por redondeo de centavos (quedan en caja).` : '',
+          r.sobranteExtras > 0 ? `Sobran ${q(r.sobranteExtras)} por redondeo en la ganancia de los Q2 (quedan en caja).` : '',
         ].filter(Boolean),
         firmas: true,
       },
@@ -1147,6 +1169,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             Estado: f.persona.activo ? 'Activo' : 'Retirado',
             'Total ahorrado': f.ahorro,
             'Reparto Caja Chica': f.parteReparto,
+            'Ganancia Q2': f.parteExtras,
             'Intereses Caja Grande (propios)': f.interesesGrande,
             'Debe Caja Grande': -f.debeGrande,
             'Debe Caja Chica': -f.debeChica,
@@ -1160,6 +1183,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             Estado: null,
             'Total ahorrado': s('ahorro'),
             'Reparto Caja Chica': s('parteReparto'),
+            'Ganancia Q2': s('parteExtras'),
             'Intereses Caja Grande (propios)': s('interesesGrande'),
             'Debe Caja Grande': -s('debeGrande'),
             'Debe Caja Chica': -s('debeChica'),
@@ -1175,10 +1199,19 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           { Concepto: 'Intereses Caja Chica', Monto: r.fondo.intereses },
           { Concepto: 'Multa semanal', Monto: fondoSemanal },
           { Concepto: 'Otras multas', Monto: r.fondo.multas },
-          { Concepto: 'TOTAL A REPARTIR', Monto: r.fondo.total },
+          ...(r.extrasAlGeneral ? [{ Concepto: textoQ2, Monto: r.fondo.extras }] : []),
+          { Concepto: 'TOTAL A REPARTIR ENTRE TODOS', Monto: r.fondo.total },
           { Concepto: 'Integrantes', Monto: r.elegibles },
           { Concepto: 'A cada uno', Monto: r.parte },
           { Concepto: 'Sobrante por redondeo', Monto: r.sobrante },
+          ...(q2Aparte
+            ? [
+                { Concepto: `${textoQ2} (solo quienes prestaron de Caja Chica)`, Monto: r.fondo.extras },
+                { Concepto: 'Personas que la reciben', Monto: r.elegiblesExtras },
+                { Concepto: 'A cada una (Q2)', Monto: r.parteExtras },
+                { Concepto: 'Sobrante por redondeo (Q2)', Monto: r.sobranteExtras },
+              ]
+            : []),
         ],
       },
     ])
@@ -1241,10 +1274,26 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           vacio="Todavía no se han cobrado multas."
           columnas={['Pagada', 'Ahorrador', 'Motivo', 'Monto']}
           filas={d.multas
-            .filter((m) => m.pagada)
+            .filter((m) => m.pagada && !esQ2(m))
             .sort((a, b) => (a.fechaPago ?? '').localeCompare(b.fechaPago ?? ''))
             .map((m) => [fechaCorta(m.fechaPago), <Quien key="q" l={m.libreta} n={nombreDe(m.libreta)} />, m.descripcion, q(m.monto)])}
           total={q(r.fondo.multas)}
+        />
+      ),
+    })
+
+  const verExtras = () =>
+    setDetalle({
+      titulo: 'Los Q2 de llegar tarde y de faltar',
+      cuerpo: (
+        <TablaDetalle
+          vacio="Todavía no se han cobrado multas de llegar tarde ni de faltar."
+          columnas={['Pagada', 'Ahorrador', 'Motivo', 'Monto']}
+          filas={d.multas
+            .filter((m) => m.pagada && esQ2(m))
+            .sort((a, b) => (a.fechaPago ?? '').localeCompare(b.fechaPago ?? ''))
+            .map((m) => [fechaCorta(m.fechaPago), <Quien key="q" l={m.libreta} n={nombreDe(m.libreta)} />, m.descripcion, q(m.monto)])}
+          total={q(r.fondo.extras)}
         />
       ),
     })
@@ -1264,6 +1313,17 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             Reciben reparto: los ahorradores activos{ajustes.reparto.soloConPrestamoChica ? ' que hicieron préstamo en Caja Chica' : ''}. Quien se retiró solo recibe lo ahorrado.
           </p>
           {r.sobrante > 0 && <p className="text-gray-700">Sobran {q(r.sobrante)} por los centavos que no se pueden dividir parejo; quedan en caja.</p>}
+          {q2Aparte && (
+            <>
+              <div className="rounded-md bg-gray-50 p-4">
+                <p className="angosta text-[28px] font-bold tabular-nums text-gray-900">
+                  {q(r.fondo.extras)} ÷ {r.elegiblesExtras} = {q(r.parteExtras)}
+                </p>
+                <p className="mt-1 text-gray-600">Ganancia de los Q2 (llegar tarde y faltar), solo para quienes prestaron de Caja Chica.</p>
+              </div>
+              {r.sobranteExtras > 0 && <p className="text-gray-700">Sobran {q(r.sobranteExtras)} de los Q2 por los centavos; quedan en caja.</p>}
+            </>
+          )}
         </div>
       ),
     })
@@ -1284,6 +1344,9 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           <dl className="space-y-1.5 rounded-md bg-gray-50 p-4 text-[15px]">
             <FilaCuenta t={`Ahorrado (${semanas.length} ${semanas.length === 1 ? 'semana' : 'semanas'})`} v={f.ahorro} />
             <FilaCuenta t={f.elegible ? `+ Su parte del reparto (${q(r.fondo.total)} ÷ ${r.elegibles})` : '+ Reparto (no le toca: retirado o sin préstamo en Caja Chica)'} v={f.parteReparto} />
+            {q2Aparte && (
+              <FilaCuenta t={f.parteExtras > 0 ? `+ Ganancia de los Q2 (${q(r.fondo.extras)} ÷ ${r.elegiblesExtras})` : '+ Ganancia de los Q2 (solo para quienes prestaron de Caja Chica)'} v={f.parteExtras} />
+            )}
             <FilaCuenta t="+ Intereses de Caja Grande que pagó (se le devuelven)" v={f.interesesGrande} />
             <FilaCuenta t="− Lo que debe en Caja Grande" v={-f.debeGrande} />
             <FilaCuenta t="− Lo que debe en Caja Chica" v={-f.debeChica} />
@@ -1339,9 +1402,11 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
       </div>
 
       <Cifras
+        columnas={q2Aparte && r.elegiblesExtras > 0 ? 5 : 4}
         items={[
-          { etiqueta: 'Total a repartir', valor: q(r.fondo.total), detalle: 'Intereses de Caja Chica y multas', onClick: verParte },
+          { etiqueta: 'Total a repartir', valor: q(totalRepartir), detalle: q2Aparte ? `Entre todos ${q(r.fondo.total)} + Q2 ${q(r.fondo.extras)}` : 'Intereses de Caja Chica y multas', onClick: verParte },
           { etiqueta: 'Le toca a cada uno', valor: q(r.parte), color: 'text-anil-700', detalle: `Entre ${r.elegibles} integrantes · ver cálculo`, onClick: verParte },
+          ...(q2Aparte && r.elegiblesExtras > 0 ? [{ etiqueta: 'Ganancia de los Q2', valor: q(r.parteExtras), color: 'text-anil-700', detalle: `A cada uno de ${r.elegiblesExtras} que prestaron de Caja Chica`, onClick: verParte }] : []),
           { etiqueta: 'Total ahorrado', valor: q(s('ahorro')), detalle: `${lista.length} ahorradores` },
           { etiqueta: 'Total a entregar', valor: q(s('totalEntregar')), color: 'text-anil-700', detalle: 'Ahorro + reparto − deudas' },
         ]}
@@ -1352,10 +1417,11 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
           <div className="space-y-0.5">
             {lineaFondo('Intereses de Caja Chica', r.fondo.intereses, verIntereses)}
             {semanalEnReparto && lineaFondo(`Multa semanal (${q(multaSemanal(ajustes))} por semana)`, fondoSemanal, verSemanal)}
-            {ajustes.reparto.incluirMultas && lineaFondo('Otras multas cobradas', r.fondo.multas, verMultas)}
+            {ajustes.reparto.incluirMultas && lineaFondo('Otras multas cobradas (multa semanal de quien faltó, sin libreta…)', r.fondo.multas, verMultas)}
+            {r.extrasAlGeneral && r.fondo.extras > 0 && lineaFondo(textoQ2, r.fondo.extras, verExtras)}
           </div>
           <button type="button" onClick={verParte} className="mt-3 flex w-full items-baseline justify-between border-t-2 border-gray-900 pt-3 text-left cursor-pointer">
-            <span className="font-semibold text-gray-900">Total a repartir</span>
+            <span className="font-semibold text-gray-900">Total a repartir entre todos</span>
             <span className="angosta text-[24px] font-bold tabular-nums">{q(r.fondo.total)}</span>
           </button>
           <p className="mt-3 text-[13px] text-gray-600">
@@ -1367,13 +1433,42 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
             </p>
           )}
         </Tarjeta>
+        {mostrarQ2 && (
+          <Tarjeta titulo={textoQ2}>
+            {q2Aparte ? (
+              <>
+                <p className="text-[15px] text-gray-700">
+                  Lo que se cobró por llegar tarde y por faltar · <b className="font-semibold text-gray-900">solo quienes prestaron de Caja Chica ({r.elegiblesExtras} {r.elegiblesExtras === 1 ? 'persona' : 'personas'})</b>
+                </p>
+                <button type="button" onClick={verExtras} className="mt-3 flex w-full items-baseline justify-between border-t-2 border-gray-900 pt-3 text-left cursor-pointer">
+                  <span className="font-semibold text-gray-900">
+                    {q(r.fondo.extras)} → {q(r.parteExtras)} a cada uno
+                  </span>
+                  <span className="angosta text-[24px] font-bold tabular-nums">{q(r.fondo.extras)}</span>
+                </button>
+                {r.sobranteExtras > 0 && (
+                  <p className="mt-2 rounded-md bg-gray-50 px-3 py-2 text-[14px] text-gray-800">
+                    {q(r.fondo.extras)} entre {r.elegiblesExtras} da {q(r.parteExtras)} a cada uno (se redondea hacia abajo al centavo). <b className="font-semibold">Sobrante por redondeo: {q(r.sobranteExtras)}</b> · no se reparte a nadie y queda en caja.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-[15px] text-gray-700">
+                {r.extrasSinElegibles
+                  ? 'Nadie ha prestado de Caja Chica todavía, así que estos Q2 se reparten con todos los demás.'
+                  : 'Los Q2 de llegar tarde y de faltar se reparten con todos los demás.'}
+              </p>
+            )}
+          </Tarjeta>
+        )}
         <Tarjeta titulo="¿Qué entra al reparto?" className="no-imprimir">
           {!esAdmin && <p className="mb-2 text-[15px] text-gray-600">Solo el administrador puede cambiar estas opciones.</p>}
           <div className="space-y-2.5 text-[15px]">
             {(
               [
                 [['incluirCuotasCaja', 'incluirRifa'], `Repartir la multa semanal (${q(multaSemanal(ajustes))})`, semanalEnReparto],
-                [['incluirMultas'], 'Repartir las otras multas cobradas (tarde, sin libreta…)', ajustes.reparto.incluirMultas],
+                [['incluirMultas'], 'Repartir las otras multas cobradas (sin libreta, perdió libreta, no ahorró, multa semanal de quien faltó)', ajustes.reparto.incluirMultas],
+                [['extrasSoloCajaChica'], 'Los Q2 de llegar tarde y de faltar son la ganancia: solo para quienes prestaron de Caja Chica', ajustes.reparto.extrasSoloCajaChica],
                 [['soloConPrestamoChica'], 'Solo reciben quienes hicieron préstamo en Caja Chica (regla 7 de la libreta)', ajustes.reparto.soloConPrestamoChica],
               ] as [(keyof Ajustes['reparto'])[], string, boolean][]
             ).map(([ks, texto, v]) => (
@@ -1402,6 +1497,9 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
                 <ThOrden orden={orden} campo="reparto" num>
                   + Reparto
                 </ThOrden>
+                <ThOrden orden={orden} campo="extras" num>
+                  + Ganancia Q2
+                </ThOrden>
                 <ThOrden orden={orden} campo="grande" num>
                   + Int. C. Grande
                 </ThOrden>
@@ -1423,6 +1521,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
                     <CeldaQuien p={f.persona} nota={!f.persona.activo && <span className="shrink-0 text-[12px]">retirado</span>} />
                     <Celda v={f.ahorro} />
                     <Celda v={f.parteReparto} />
+                    <Celda v={f.parteExtras} />
                     <Celda v={f.interesesGrande} />
                     <td className="num text-grana-700" title={deudas ? `Caja Grande ${q(f.debeGrande)} · Caja Chica ${q(f.debeChica)} · multas ${q(f.multasPendientes)}` : undefined}>
                       {deudas ? `− ${q(deudas)}` : ''}
@@ -1440,6 +1539,7 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
                 <td>TOTAL</td>
                 <td className="num">{q(s('ahorro'))}</td>
                 <td className="num">{q(s('parteReparto'))}</td>
+                <td className="num">{q(s('parteExtras'))}</td>
                 <td className="num">{q(s('interesesGrande'))}</td>
                 <td className="num">{q(redondear(s('debePrestamos') + s('multasPendientes')))}</td>
                 <td className="num sep">{q(s('totalEntregar'))}</td>
@@ -1451,6 +1551,11 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         {r.sobrante > 0 && (
           <p className="border-t border-gray-200 px-4 py-3 text-[14px] text-gray-800 sm:px-5">
             La columna “+ Reparto” suma {q(s('parteReparto'))}, que es {q(r.sobrante)} menos que el total a repartir ({q(r.fondo.total)}). <b className="font-semibold">Sobrante por redondeo: {q(r.sobrante)}</b> · queda en caja.
+          </p>
+        )}
+        {r.sobranteExtras > 0 && (
+          <p className="border-t border-gray-200 px-4 py-3 text-[14px] text-gray-800 sm:px-5">
+            La columna “+ Ganancia Q2” suma {q(s('parteExtras'))}, que es {q(r.sobranteExtras)} menos que la ganancia de los Q2 ({q(r.fondo.extras)}). <b className="font-semibold">Sobrante por redondeo: {q(r.sobranteExtras)}</b> · queda en caja.
           </p>
         )}
       </Tarjeta>

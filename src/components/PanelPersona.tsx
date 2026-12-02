@@ -4,15 +4,21 @@ import { Link } from 'react-router-dom'
 import { useAdmin } from '../lib/contexto'
 import { validarMonto } from '../lib/validar'
 import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta, selloCobro } from '../db'
-import { fechaCorta, fechaMedia, horaMas1, hoyISO, q, redondear, sumar } from '../lib/formato'
+import { fechaCorta, fechaLarga, fechaMedia, horaMas1, hoyISO, q, redondear, sumar } from '../lib/formato'
 import { useReloj } from '../lib/hooks'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, BotonIcono, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
 import { HILO_CAJA, InsigniaCaja, NOMBRE_CAJA } from './Cajas'
-import { ArrowUpRight, Check, CircleAlert, Clock, History, Lock, Phone, PiggyBank, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, CircleAlert, Clock, History, Lock, Phone, PiggyBank, X } from 'lucide-react'
 
 /** Multas que se generan en el mismo registro del día (se recalculan al guardar). */
-const AUTO: TipoMulta[] = ['tarde', 'sin_libreta', 'perdida_libreta', 'no_ahorro', 'no_asistio']
+const AUTO: TipoMulta[] = ['tarde', 'sin_libreta', 'perdida_libreta', 'no_ahorro', 'no_asistio', 'semanal']
+
+/** "viernes 27 de noviembre" */
+const diaLargo = (f: string) => {
+  const t = fechaLarga(f).replace(/ de \d{4}$/, '')
+  return t.charAt(0).toLowerCase() + t.slice(1)
+}
 const esAuto = (m: Multa, sesionId: number) => m.sesionId === sesionId && AUTO.includes(m.tipo)
 
 interface Props {
@@ -26,14 +32,15 @@ export default function PanelPersona(props: Props) {
   const { persona, sesion } = props
   const datos = useLiveQuery(async () => {
     const libreta = persona.libreta
-    const [existente, multas, prestamos, pagos, asistencias] = await Promise.all([
+    const [existente, multas, prestamos, pagos, asistencias, sesiones] = await Promise.all([
       db.asistencias.where('[sesionId+libreta]').equals([sesion.id!, libreta]).first(),
       db.multas.where({ libreta }).toArray(),
       db.prestamos.where({ libreta }).toArray(),
       db.pagos.where({ libreta }).toArray(),
       db.asistencias.where({ libreta }).toArray(),
+      db.sesiones.toArray(),
     ])
-    return { existente, multas, prestamos, pagos, asistencias }
+    return { existente, multas, prestamos, pagos, asistencias, sesiones }
   }, [persona.libreta, sesion.id])
 
   if (!datos) return <Tarjeta>Cargando…</Tarjeta>
@@ -50,7 +57,8 @@ function Formulario({
   prestamos,
   pagos,
   asistencias,
-}: Props & { existente?: Asistencia; multas: Multa[]; prestamos: Prestamo[]; pagos: PagoPrestamo[]; asistencias: Asistencia[] }) {
+  sesiones,
+}: Props & { existente?: Asistencia; multas: Multa[]; prestamos: Prestamo[]; pagos: PagoPrestamo[]; asistencias: Asistencia[]; sesiones: Sesion[] }) {
   const { esAdmin } = useAdmin()
   const sid = sesion.id!
   const esHoy = sesion.fecha === hoyISO()
@@ -80,7 +88,8 @@ function Formulario({
   const ultimoAhorro = [...anteriores].sort((a, b) => (b.id ?? 0) - (a.id ?? 0)).find((a) => a.ahorro > 0)?.ahorro
 
   // ---- Estado del formulario ----
-  const [ahorro, setAhorro] = useState<number | ''>(existente?.ahorro ?? '')
+  // `ahorro` es solo el de hoy; lo atrasado se guarda aparte (y se suma al guardar)
+  const [ahorro, setAhorro] = useState<number | ''>(existente ? redondear(existente.ahorro - (existente.ahorroAtrasado ?? 0)) : '')
   // Multa semanal (antes "caja chica" + "rifa"): se cobra a todos los que llegan
   // "Llegó tarde" sigue a la hora, salvo que se marque o desmarque a mano
   const [tardeManual, setTardeManual] = useState<boolean | null>(existente ? existente.tarde : null)
@@ -94,9 +103,18 @@ function Formulario({
   // Opcional: viene desmarcada, se marca solo si se decide cobrar
   const [multaNoAhorro, setMultaNoAhorro] = useState(tiene('no_ahorro'))
   const [pagarHoy, setPagarHoy] = useState(
-    existente ? multasHoyAuto.filter((m) => m.tipo !== 'no_asistio').every((m) => m.pagada) : true,
+    existente ? multasHoyAuto.filter((m) => m.tipo !== 'no_asistio' && m.tipo !== 'semanal').every((m) => m.pagada) : true,
   )
-  const [cobrarPend, setCobrarPend] = useState<Set<number>>(new Set(pendientes.map((m) => m.id!)))
+  // Nada viene marcado: lo atrasado solo se cobra si se decide
+  const [cobrarPend, setCobrarPend] = useState<Set<number>>(new Set())
+  const [verOtras, setVerOtras] = useState(tiene('sin_libreta') || tiene('perdida_libreta') || tiene('no_ahorro'))
+  // Ahorro atrasado por semana que faltó: sin entrada = no se paga; '' = marcado pero sin monto
+  const [atras, setAtras] = useState<Record<number, number | ''>>(() => {
+    const r: Record<number, number | ''> = {}
+    const de = existente?.ahorroAtrasadoDe ?? []
+    for (const id of de) r[id] = redondear((existente?.ahorroAtrasado ?? 0) / de.length)
+    return r
+  })
   const [pagoP, setPagoP] = useState<Record<number, { interes: number | ''; abono: number | '' }>>(() => {
     const r: Record<number, { interes: number | ''; abono: number | '' }> = {}
     for (const p of activos) {
@@ -115,6 +133,41 @@ function Formulario({
   }, [])
   const [error, setError] = useState<string | null>(null)
 
+  // ---- Semanas que faltó (multas "semanal" / "no asistió" sin pagar) ----
+  const esFalta = (m: Multa) => m.sesionId !== sid && (m.tipo === 'no_asistio' || m.tipo === 'semanal')
+  const sesionConAsistencia = new Set(asistencias.map((a) => a.sesionId))
+  const yaPuestoAlDia = new Map<number, string>() // semana -> fecha en que se puso al día (otra llegada)
+  for (const a of asistencias) {
+    if (a.sesionId === sid) continue
+    const f = sesiones.find((x) => x.id === a.sesionId)?.fecha ?? ''
+    for (const id of a.ahorroAtrasadoDe ?? []) yaPuestoAlDia.set(id, f)
+  }
+  const idsFalta = new Set<number>([...pendientes.filter(esFalta).map((m) => m.sesionId), ...(existente?.ahorroAtrasadoDe ?? [])])
+  const fechaSesion = (id: number) => sesiones.find((x) => x.id === id)?.fecha ?? ''
+  const faltas = [...idsFalta]
+    .filter((id) => !sesionConAsistencia.has(id))
+    .map((id) => ({
+      sesionId: id,
+      fecha: fechaSesion(id),
+      multas: pendientes.filter((m) => esFalta(m) && m.sesionId === id).sort((a, b) => (a.tipo === 'semanal' ? -1 : 1) - (b.tipo === 'semanal' ? -1 : 1)),
+      puedeAhorrar: !yaPuestoAlDia.has(id),
+    }))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha))
+  const idsEnFaltas = new Set(faltas.flatMap((f) => f.multas.map((m) => m.id!)))
+  const otrasPend = pendientes.filter((m) => !idsEnFaltas.has(m.id!))
+  const nPendItems = faltas.length + otrasPend.length
+  const alternarMultas = (ms: Multa[], v: boolean) => {
+    const s = new Set(cobrarPend)
+    for (const m of ms) {
+      if (v) s.add(m.id!)
+      else s.delete(m.id!)
+    }
+    setCobrarPend(s)
+  }
+  const sugerido = ultimoAhorro ?? ajustes.ahorroMin
+  const atrasadoSel = faltas.filter((f) => f.sesionId in atras)
+  const totalAtrasado = redondear(sumar(atrasadoSel, (f) => Number(atras[f.sesionId]) || 0))
+
   // ---- Cálculos ----
   const ahorroN = Number(ahorro) || 0
   const multasNuevas: { tipo: TipoMulta; monto: number }[] = []
@@ -130,7 +183,7 @@ function Formulario({
   const montoRifa = ajustes.cuotaRifa
   const montoCuota = redondear(montoCaja + montoRifa)
   const multaHoy = redondear(montoCuota + totalMultasHoy)
-  const total = redondear(ahorroN + montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend + totalPrest)
+  const total = redondear(ahorroN + totalAtrasado + montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend + totalPrest)
   const fueraDeRango = ahorroN > 0 && (ahorroN < ajustes.ahorroMin || ahorroN > ajustes.ahorroMax)
 
   const rapidos = [...new Set([ultimoAhorro, 30, 50, 75, 100, 150, 200].filter((x): x is number => !!x))]
@@ -150,6 +203,12 @@ function Formulario({
     if (ahorro === '') return fallar('Escriba cuánto ahorra hoy, o toque “No ahorró”.')
     const errAhorro = validarMonto(ahorro, 'el ahorro', { max: 10000 })
     if (errAhorro) return fallar(errAhorro)
+    for (const f of atrasadoSel) {
+      const v = atras[f.sesionId]
+      const errAt = validarMonto(v, `el ahorro atrasado del ${diaLargo(f.fecha)}`, { max: 10000 })
+      if (errAt) return fallar(errAt)
+      if (!(Number(v) > 0)) return fallar(`Escriba cuánto se pone al día del ${diaLargo(f.fecha)}, o desmarque esa opción.`)
+    }
     for (const p of activos) {
       const est = estadoPrestamo(p, pagos, sesion.fecha)
       const v = pagoP[p.id!] ?? { interes: '', abono: '' }
@@ -175,13 +234,21 @@ function Formulario({
           sesionId: sid,
           libreta: persona.libreta,
           hora,
-          ahorro: ahorroN,
+          // El dinero entra hoy: el ahorro atrasado va dentro de `ahorro` y queda marcado aparte
+          ahorro: redondear(ahorroN + totalAtrasado),
           cajaChica: montoCaja,
           rifa: montoRifa,
           tarde,
+          ...(totalAtrasado > 0 ? { ahorroAtrasado: totalAtrasado, ahorroAtrasadoDe: atrasadoSel.map((f) => f.sesionId) } : {}),
         }
-        if (existente?.id) await db.asistencias.update(existente.id, base)
-        else await db.asistencias.add(base)
+        if (existente?.id) {
+          const nuevo: Asistencia = { ...existente, ...base }
+          if (!(totalAtrasado > 0)) {
+            delete nuevo.ahorroAtrasado
+            delete nuevo.ahorroAtrasadoDe
+          }
+          await db.asistencias.put(nuevo)
+        } else await db.asistencias.add(base)
 
         // Multas del día: se borran y se vuelven a crear (incluye quitar "No asistió" si ya llegó)
         await db.multas.bulkDelete(multasHoyAuto.map((m) => m.id!))
@@ -227,6 +294,7 @@ function Formulario({
       // ---- Historial ----
       const partes = [
         `ahorro ${q(ahorroN)}`,
+        totalAtrasado > 0 && `ahorro atrasado ${q(totalAtrasado)} (${atrasadoSel.map((f) => `semana del ${fechaMedia(f.fecha)}${atrasadoSel.length > 1 ? ` ${q(Number(atras[f.sesionId]) || 0)}` : ''}`).join(', ')})`,
         montoCuota && `multa semanal ${q(montoCuota)}`,
         multasNuevas.length && `multas de hoy ${q(totalMultasHoy)}${pagarHoy ? '' : ' (pendientes)'}`,
         totalPend && `multas atrasadas ${q(totalPend)}`,
@@ -237,7 +305,7 @@ function Formulario({
           return i || a ? [`${nombreCaja(p.caja)}: interés ${q(i)}, abono ${q(a)}`] : []
         }),
       ].filter(Boolean)
-      const antes = existente ? ` (antes: ahorro ${q(existente.ahorro)}, multa semanal ${q(existente.cajaChica + existente.rifa)})` : ''
+      const antes = existente ? ` (antes: ahorro ${q(existente.ahorro)}${existente.ahorroAtrasado ? ` con ${q(existente.ahorroAtrasado)} atrasado` : ''}, multa semanal ${q(existente.cajaChica + existente.rifa)})` : ''
       await anotar(existente ? 'correccion' : 'llegada', `${persona.nombre} · ${fechaCorta(sesion.fecha)}: ${partes.join(', ')}${antes}`, {
         libreta: persona.libreta,
         monto: total,
@@ -339,25 +407,83 @@ function Formulario({
       )}
 
       {/* Primero lo que debe, luego el ahorro, al final las multas de hoy */}
-      {/* Multas pendientes */}
-      {(pendientes.length > 0 || pagadasAqui.length > 0) && (
+      {/* Semanas anteriores: lo que faltó y lo que quedó pendiente. Nada viene marcado. */}
+      {(nPendItems > 0 || pagadasAqui.length > 0) && (
         <Tarjeta titulo="Pendientes de otras semanas" icono={History}>
-          <div className="space-y-2">
-            {pendientes.map((m) => (
-              <Casilla
-                key={m.id}
-                marcado={cobrarPend.has(m.id!)}
-                onCambio={(v) => {
-                  const s = new Set(cobrarPend)
-                  if (v) s.add(m.id!)
-                  else s.delete(m.id!)
-                  setCobrarPend(s)
-                }}
-                detalle={q(m.monto)}
-              >
-                {m.descripcion}
-              </Casilla>
-            ))}
+          <div className="space-y-3">
+            {faltas.map((f) => {
+              const montoF = sumar(f.multas, (m) => m.monto)
+              const marcadasF = f.multas.length > 0 && f.multas.every((m) => cobrarPend.has(m.id!))
+              const conAhorro = f.sesionId in atras
+              return (
+                <div key={f.sesionId} className="rounded-md border border-gray-200 bg-gray-50/60 p-3">
+                  <p className="text-[16px] text-gray-900">
+                    <b>Faltó el {diaLargo(f.fecha)}.</b> ¿Paga hoy lo de esa semana?
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {f.multas.length > 0 && (
+                      <Casilla marcado={marcadasF} onCambio={(v) => alternarMultas(f.multas, v)} detalle={q(montoF)}>
+                        Paga la multa de esa semana
+                        <span className="block text-[13px] text-gray-500">
+                          {f.multas.map((m) => `${m.tipo === 'semanal' ? 'semanal' : 'no vino'} ${q(m.monto)}`).join(' + ')}
+                        </span>
+                      </Casilla>
+                    )}
+                    {f.puedeAhorrar ? (
+                      <>
+                        <Casilla
+                          marcado={conAhorro}
+                          onCambio={(v) => {
+                            const r = { ...atras }
+                            if (v) r[f.sesionId] = sugerido
+                            else delete r[f.sesionId]
+                            setAtras(r)
+                          }}
+                        >
+                          Se pone al día con el ahorro de esa semana
+                        </Casilla>
+                        {conAhorro && (
+                          <div className="pl-1">
+                            <div className="mb-2 flex flex-wrap gap-2">
+                              {rapidos.map((v) => (
+                                <button key={v} type="button" onClick={() => setAtras({ ...atras, [f.sesionId]: v })} className={chip(atras[f.sesionId] === v)}>
+                                  Q{v}
+                                  {v === ultimoAhorro && <span className="-mt-0.5 block text-[10px] font-normal leading-none opacity-70">última vez</span>}
+                                </button>
+                              ))}
+                            </div>
+                            <EntradaQ
+                              valor={atras[f.sesionId] ?? ''}
+                              onCambio={(x) => setAtras({ ...atras, [f.sesionId]: x })}
+                              placeholder="Otra cantidad"
+                              className="max-w-xs"
+                              aria-label={`Ahorro atrasado del ${diaLargo(f.fecha)}`}
+                            />
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="px-1 text-[14px] text-gray-600">El ahorro de esa semana ya se puso al día el {fechaCorta(yaPuestoAlDia.get(f.sesionId)!)}.</p>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+            {otrasPend.length > 0 && (
+              <div className="space-y-2">
+                {faltas.length > 0 && <p className="text-[14px] font-medium text-gray-700">Otras multas pendientes</p>}
+                {otrasPend.map((m) => (
+                  <Casilla key={m.id} marcado={cobrarPend.has(m.id!)} onCambio={(v) => alternarMultas([m], v)} detalle={q(m.monto)}>
+                    {m.descripcion}
+                  </Casilla>
+                ))}
+              </div>
+            )}
+            {nPendItems > 1 && pendientes.length > 0 && (
+              <Boton type="button" variante="suave" className="w-full" onClick={() => alternarMultas(pendientes, true)}>
+                Cobrar todo lo pendiente ({q(sumar(pendientes, (m) => m.monto))})
+              </Boton>
+            )}
             {pagadasAqui.map((m) => (
               <div key={m.id} className="flex items-center gap-2 px-1 text-[15px] text-gray-500">
                 <Check className="size-4 text-anil-600" />
@@ -490,20 +616,30 @@ function Formulario({
             </span>
           </Casilla>
         </div>
-        <p className="mt-4 mb-2 text-[14px] font-medium text-gray-700">Otras multas, solo si aplican</p>
-        <div className="grid sm:grid-cols-2 gap-2">
-          <Casilla marcado={sinLibreta} onCambio={setSinLibreta} detalle={`+ ${q(ajustes.multas.sin_libreta)}`}>
-            No trajo libreta
-          </Casilla>
-          <Casilla marcado={perdida} onCambio={setPerdida} detalle={`+ ${q(ajustes.multas.perdida_libreta)}`}>
-            Perdió o repone libreta
-          </Casilla>
-          {ahorroN === 0 && (
-            <Casilla marcado={multaNoAhorro} onCambio={setMultaNoAhorro} detalle={`+ ${q(ajustes.multas.no_ahorro)}`}>
-              No ahorró <span className="text-[13px] text-gray-500">· opcional</span>
+        <button
+          type="button"
+          onClick={() => setVerOtras(!verOtras)}
+          aria-expanded={verOtras}
+          className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-1 text-[15px] font-medium text-anil-800 hover:underline"
+        >
+          <ChevronDown className={`size-4 transition-transform ${verOtras ? 'rotate-180' : ''}`} aria-hidden />
+          Otra multa…
+        </button>
+        {verOtras && (
+          <div className="mt-1 grid gap-2 sm:grid-cols-2">
+            <Casilla marcado={sinLibreta} onCambio={setSinLibreta} detalle={`+ ${q(ajustes.multas.sin_libreta)}`}>
+              No trajo libreta
             </Casilla>
-          )}
-        </div>
+            <Casilla marcado={perdida} onCambio={setPerdida} detalle={`+ ${q(ajustes.multas.perdida_libreta)}`}>
+              Perdió o repone libreta
+            </Casilla>
+            {ahorroN === 0 && (
+              <Casilla marcado={multaNoAhorro} onCambio={setMultaNoAhorro} detalle={`+ ${q(ajustes.multas.no_ahorro)}`}>
+                No ahorró <span className="text-[13px] text-gray-500">· opcional</span>
+              </Casilla>
+            )}
+          </div>
+        )}
         <p className="mt-4 border-t border-gray-100 pt-3 text-[14px] text-gray-700">
           {[`Semanal ${q(montoCuota)}`, ...multasNuevas.map((m) => `${NOMBRE_MULTA[m.tipo].toLowerCase()} ${q(m.monto)}`)].join(' + ')}
           {' = '}
@@ -528,6 +664,7 @@ function Formulario({
             <div className="mt-1 truncate text-[12px] text-anil-200">
               {[
                 ahorroN > 0 && `Ahorro ${q(ahorroN)}`,
+                totalAtrasado > 0 && `Ahorro atrasado ${q(totalAtrasado)}`,
                 montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend > 0 && `Multas ${q(montoCuota + (pagarHoy ? totalMultasHoy : 0) + totalPend)}`,
                 ...(['grande', 'chica'] as const).map((c) => {
                   const v = sumar(
