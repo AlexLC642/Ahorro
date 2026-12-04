@@ -24,6 +24,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         categories: ['finance'],
+        // Permite que Chrome confirme si la app ya está instalada cuando se abre la página en el navegador
+        related_applications: [{ platform: 'webapp', url: 'https://cuchubal.vercel.app/manifest.webmanifest' }],
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

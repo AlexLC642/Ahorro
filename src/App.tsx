@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useOcupado } from './lib/carga'
-import { BarChart3, CalendarDays, ChevronsUpDown, Download, HandCoins, Landmark, LayoutGrid, ScanLine, Settings, Share, Users, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, CalendarDays, ChevronsUpDown, HandCoins, Landmark, LayoutGrid, ScanLine, Settings, Users, type LucideIcon } from 'lucide-react'
 import { NOMBRE_ROL, type Usuario } from './db'
 import { useAjustes, useSesion } from './lib/contexto'
 import { generarCalendario } from './lib/sesiones'
@@ -11,9 +11,9 @@ import { fijarReuniones } from './lib/prestamos'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import { iniciales } from './lib/acceso'
-import { useInstalar } from './lib/instalar'
 import { seccionDe } from './lib/seccion'
-import { Avatar, BarraCarga, Boton, BotonIcono, EsqueletoPagina, Modal } from './components/ui'
+import { Avatar, BarraCarga, Boton, EsqueletoPagina } from './components/ui'
+import { AvisoInstalar, BotonInstalar } from './components/Instalar'
 import Cuenta from './components/Cuenta'
 import OfrecerHuella from './components/OfrecerHuella'
 import IndicadorNube, { PreguntasNube } from './components/IndicadorNube'
@@ -178,6 +178,7 @@ function Aplicacion({ usuario }: { usuario: Usuario }) {
           ))}
         </nav>
         <div className="space-y-2">
+          <BotonInstalar />
           <IndicadorNube />
           <button
             onClick={() => setCuenta(true)}
@@ -201,6 +202,7 @@ function Aplicacion({ usuario }: { usuario: Usuario }) {
               <Marca nombre={ajustes.nombreGrupo} />
             </div>
             <IndicadorNube compacto />
+            <BotonInstalar compacto />
             <button onClick={() => setCuenta(true)} className="rounded-md cursor-pointer" aria-label={`Mi cuenta: ${usuario.nombre}`}>
               <Avatar texto={iniciales(usuario.nombre)} rol={usuario.rol} className="size-8 text-[13px]" />
             </button>
@@ -287,68 +289,6 @@ function BarraGlobal() {
   return (
     <div className="no-imprimir animate-fondo pointer-events-none fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] lg:left-64">
       <BarraCarga />
-    </div>
-  )
-}
-
-/** Franja que invita a instalar la app (solo si todavía no está instalada). */
-function AvisoInstalar() {
-  const { instalada, puedeInstalar, esIOS, instalar } = useInstalar()
-  const [oculto, setOculto] = useState(() => {
-    try {
-      return localStorage.getItem('ocultar-instalar') === '1'
-    } catch {
-      return false
-    }
-  })
-  const [pasosIOS, setPasosIOS] = useState(false)
-
-  if (instalada || oculto || !(puedeInstalar || esIOS)) return null
-
-  const ocultar = () => {
-    setOculto(true)
-    try {
-      localStorage.setItem('ocultar-instalar', '1')
-    } catch {
-      /* ignorar */
-    }
-  }
-
-  return (
-    <div className="no-imprimir bg-maiz-50 border-b border-maiz-200">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-2.5 flex items-center gap-3 text-[15px]">
-        <Download className="size-4 text-maiz-900 shrink-0" />
-        <span className="flex-1 text-maiz-900">
-          Instale la app<span className="hidden sm:inline"> para usarla sin internet, como cualquier otra app</span>.
-        </span>
-        <Boton className="!h-10 !px-3" onClick={() => (puedeInstalar ? instalar() : setPasosIOS(true))}>
-          Instalar
-        </Boton>
-        <BotonIcono icono={X} etiqueta="Ocultar" onClick={ocultar} className="!size-10" />
-      </div>
-      <Modal abierto={pasosIOS} onCerrar={() => setPasosIOS(false)} titulo="Instalar en iPhone">
-        <ol className="space-y-4 text-[15px] text-gray-700">
-          {[
-            <>
-              Abra esta página en <b>Safari</b>.
-            </>,
-            <>
-              Toque <b>Compartir</b> <Share className="inline size-4 -mt-1 text-anil-700" /> (abajo en la pantalla).
-            </>,
-            <>
-              Toque <b>“Agregar a inicio”</b> y luego <b>“Agregar”</b>.
-            </>,
-            <>
-              Ábrala siempre desde el ícono <b>Ahorro</b> de su pantalla de inicio.
-            </>,
-          ].map((paso, i) => (
-            <li key={i} className="flex gap-3">
-              <span className="shrink-0 size-6 rounded-full bg-gray-900 text-white text-[13px] font-semibold grid place-items-center">{i + 1}</span>
-              <span>{paso}</span>
-            </li>
-          ))}
-        </ol>
-      </Modal>
     </div>
   )
 }
