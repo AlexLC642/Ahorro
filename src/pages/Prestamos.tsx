@@ -112,7 +112,7 @@ export default function Prestamos() {
 
   const nombre = nombreCaja(caja)
   const deCaja = d.prestamos.filter((p) => p.caja === caja)
-  const idsCaja = new Set(deCaja.map((p) => p.id!))
+  const idsCaja = new Set(deCaja.map((p) => p.id))
   const pagosCaja = d.pagos.filter((x) => idsCaja.has(x.prestamoId))
   const todas: Fila[] = deCaja.map((p) => ({ p, est: estadoPrestamo(p, d.pagos), persona: d.personas.get(p.libreta), numero: numeroPrestamo(p, d.prestamos) }))
 

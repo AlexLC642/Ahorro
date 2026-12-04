@@ -15,7 +15,7 @@ export function VincularAparato() {
   const { usuario } = useSesion()
   const ajustes = useAjustes()
   const [disponible, setDisponible] = useState<boolean | null>(null)
-  const [activa, setActiva] = useState(() => (usuario ? !!llaveGuardada(usuario.id!) : false))
+  const [activa, setActiva] = useState(() => (usuario ? !!llaveGuardada(usuario.id) : false))
   const [mensaje, setMensaje] = useState<{ ok: boolean; t: string } | null>(null)
   useEffect(() => {
     biometriaDisponible().then(setDisponible)
@@ -41,7 +41,7 @@ export function VincularAparato() {
             <Boton
               variante="secundario"
               onClick={() => {
-                olvidarBiometria(usuario.id!)
+                olvidarBiometria(usuario.id)
                 setActiva(false)
                 setMensaje({ ok: true, t: 'Se quitó la huella de este aparato.' })
               }}
@@ -56,7 +56,7 @@ export function VincularAparato() {
             onClick={async () => {
               setMensaje(null)
               try {
-                await activarBiometria(ajustes.nombreGrupo, usuario.id!, usuario.nombre)
+                await activarBiometria(ajustes.nombreGrupo, usuario.id, usuario.nombre)
                 setActiva(true)
                 setMensaje({ ok: true, t: 'Listo: ya puede entrar con su huella o rostro.' })
               } catch {
@@ -159,7 +159,7 @@ function Opcion({ icono: Icono, children, onClick, detalle }: { icono: typeof Ke
 function Huella({ usuario }: { usuario: Usuario }) {
   const ajustes = useAjustes()
   const [disponible, setDisponible] = useState<boolean | null>(null)
-  const [activa, setActiva] = useState(() => !!llaveGuardada(usuario.id!))
+  const [activa, setActiva] = useState(() => !!llaveGuardada(usuario.id))
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     biometriaDisponible().then(setDisponible)
@@ -173,12 +173,12 @@ function Huella({ usuario }: { usuario: Usuario }) {
         onClick={async () => {
           setError(null)
           if (activa) {
-            olvidarBiometria(usuario.id!)
+            olvidarBiometria(usuario.id)
             setActiva(false)
             return
           }
           try {
-            await activarBiometria(ajustes.nombreGrupo, usuario.id!, usuario.nombre)
+            await activarBiometria(ajustes.nombreGrupo, usuario.id, usuario.nombre)
             setActiva(true)
           } catch {
             setError('No se pudo activar. Intente de nuevo.')
@@ -210,7 +210,7 @@ function CambiarPin({ usuario, onListo }: { usuario: Usuario; onListo: () => voi
         if (err) return setError(err)
         setGuardando(true)
         try {
-          await cambiarPin(usuario.id!, nuevo)
+          await cambiarPin(usuario.id, nuevo)
           await anotar('usuario', `${usuario.nombre} cambió su PIN`)
           setHecho(true)
           setTimeout(onListo, 900)

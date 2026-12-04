@@ -1,10 +1,16 @@
 import Dexie, { type EntityTable } from 'dexie'
+import dexieCloud from 'dexie-cloud-addon'
+import { URL_NUBE } from './lib/nube'
 
 /** Fecha en formato 'YYYY-MM-DD' (sin hora, para evitar problemas de zona horaria). */
 export type FechaISO = string
 
-/** Ahorrador. El número de libreta es su identificador único. */
+/** Identificador de texto, único en todos los aparatos (necesario para sincronizar). */
+export type Id = string
+
+/** Ahorrador. El número de libreta es único; su id se deduce de él (así dos aparatos no lo duplican). */
 export interface Persona {
+  id: Id
   libreta: number
   nombre: string
   telefono?: string
@@ -21,7 +27,7 @@ export interface Persona {
 
 /** Un día de reunión (normalmente viernes). */
 export interface Sesion {
-  id?: number
+  id: Id
   fechaOriginal: FechaISO // el viernes que le tocaba
   fecha: FechaISO // la fecha real (puede moverse por día festivo)
   estado: 'pendiente' | 'cerrada' | 'cancelada'
@@ -30,8 +36,8 @@ export interface Sesion {
 
 /** Lo que una persona entregó en una sesión (una fila del listado). */
 export interface Asistencia {
-  id?: number
-  sesionId: number
+  id: Id
+  sesionId: Id
   libreta: number
   hora: string // 'HH:MM' de llegada
   ahorro: number
@@ -42,7 +48,7 @@ export interface Asistencia {
   /** Parte de `ahorro` que corresponde a semanas anteriores en que faltó (ya está incluida en `ahorro`) */
   ahorroAtrasado?: number
   /** Sesiones (semanas) que cubre ese ahorro atrasado */
-  ahorroAtrasadoDe?: number[]
+  ahorroAtrasadoDe?: Id[]
   /** Quién lo registró en la app (nombre del usuario) */
   registradoPor?: string
   /** Fecha y hora exacta en que se registró (ISO) */
@@ -53,14 +59,14 @@ export type TipoMulta = 'semanal' | 'tarde' | 'no_asistio' | 'no_ahorro' | 'sin_
 
 /** Multa: puede quedar pendiente y pagarse en otra sesión. */
 export interface Multa {
-  id?: number
+  id: Id
   libreta: number
-  sesionId: number // sesión en que se generó
+  sesionId: Id // sesión en que se generó
   tipo: TipoMulta
   descripcion: string
   monto: number
   pagada: boolean
-  sesionPagoId?: number
+  sesionPagoId?: Id
   fechaPago?: FechaISO
   /** Quién cobró la multa y cuándo */
   cobradoPor?: string
@@ -74,7 +80,7 @@ export interface Multa {
 export type Caja = 'chica' | 'grande'
 
 export interface Prestamo {
-  id?: number
+  id: Id
   libreta: number
   caja: Caja
   fecha: FechaISO
@@ -82,7 +88,7 @@ export interface Prestamo {
   tasaMensual: number // % mensual, ej. 5 = 5%
   plazoMeses: number
   estado: 'activo' | 'pagado' | 'reestructurado'
-  origenId?: number // si viene de una reestructuración
+  origenId?: Id // si viene de una reestructuración
   nota?: string
   /** Quién lo registró en la app (nombre del usuario) */
   registradoPor?: string
@@ -92,11 +98,11 @@ export interface Prestamo {
 
 /** Pago de interés y/o abono a capital. */
 export interface PagoPrestamo {
-  id?: number
-  prestamoId: number
+  id: Id
+  prestamoId: Id
   libreta: number
   fecha: FechaISO
-  sesionId?: number
+  sesionId?: Id
   interes: number
   abono: number
   saldoDespues: number
@@ -203,7 +209,7 @@ export const NOMBRE_MULTA: Record<TipoMulta, string> = {
 
 /** Dinero que sale de la caja y no es préstamo: gastos, devolución de ahorro a quien se retira, etc. */
 export interface Salida {
-  id?: number
+  id: Id
   fecha: FechaISO
   monto: number
   motivo: string
@@ -218,7 +224,7 @@ export type TipoHistorial = 'llegada' | 'correccion' | 'persona' | 'prestamo' | 
 
 /** Bitácora: cada cambio que se hace queda anotado con fecha y hora. */
 export interface Historial {
-  id?: number
+  id: Id
   momento: string // fecha y hora ISO completa
   fecha: FechaISO
   tipo: TipoHistorial
@@ -240,7 +246,7 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 
 /** Persona que usa la app en este aparato (entra con su nombre y su PIN). */
 export interface Usuario {
-  id?: number
+  id: Id
   nombre: string
   rol: Rol
   pinHash: string
@@ -269,7 +275,7 @@ export const NOMBRE_HISTORIAL: Record<TipoHistorial, string> = {
 class AhorroDB extends Dexie {
   historial!: EntityTable<Historial, 'id'>
   salidas!: EntityTable<Salida, 'id'>
-  personas!: EntityTable<Persona, 'libreta'>
+  personas!: EntityTable<Persona, 'id'>
   sesiones!: EntityTable<Sesion, 'id'>
   asistencias!: EntityTable<Asistencia, 'id'>
   multas!: EntityTable<Multa, 'id'>
@@ -279,56 +285,74 @@ class AhorroDB extends Dexie {
   usuarios!: EntityTable<Usuario, 'id'>
 
   constructor() {
-    super('grupo-ahorro')
+    super('grupo-ahorro-nube', { addons: [dexieCloud] })
+    // Ids de texto y sin índices únicos (lo pide la sincronización). Los campos verdadero/falso no se indexan.
     this.version(1).stores({
-      // Nota: los campos verdadero/falso (activo, pagada) no se indexan; IndexedDB no los acepta como clave.
-      personas: 'libreta, nombre',
-      sesiones: '++id, &fechaOriginal, fecha, estado',
-      asistencias: '++id, sesionId, libreta, &[sesionId+libreta]',
-      multas: '++id, libreta, sesionId, sesionPagoId',
-      prestamos: '++id, libreta, estado, caja',
-      pagos: '++id, prestamoId, libreta, sesionId, fecha',
+      personas: 'id, libreta, nombre',
+      sesiones: 'id, fechaOriginal, fecha, estado',
+      asistencias: 'id, sesionId, libreta, [sesionId+libreta]',
+      multas: 'id, libreta, sesionId, sesionPagoId, tipo',
+      prestamos: 'id, libreta, estado, caja',
+      pagos: 'id, prestamoId, libreta, sesionId, fecha',
       ajustes: 'id',
+      historial: 'id, momento, fecha, tipo, libreta',
+      salidas: 'id, fecha, libreta',
+      usuarios: 'id, nombre',
     })
-    this.version(2).stores({
-      historial: '++id, fecha, tipo, libreta',
-    })
-    this.version(3).stores({
-      salidas: '++id, fecha, libreta',
-    })
-    this.version(4).stores({
-      usuarios: '++id, nombre',
-    })
-    // El cobro ahora termina a las 16:00 (antes 15:45)
-    this.version(5)
-      .stores({})
-      .upgrade(async (tx) => {
-        await tx
-          .table('ajustes')
-          .toCollection()
-          .modify((a: Partial<Ajustes>) => {
-            if (a.horaCierre === '15:45') a.horaCierre = '16:00'
-          })
-      })
-    // La multa semanal (caja chica + rifa) la pagan todos los que llegan: se completa en las llegadas que no la tenían
-    this.version(6)
-      .stores({})
-      .upgrade(async (tx) => {
-        const a = completarAjustes(((await tx.table('ajustes').get('ajustes')) ?? {}) as Partial<Ajustes>)
-        await tx
-          .table('asistencias')
-          .toCollection()
-          .modify((x: Asistencia) => {
-            if (!x.cajaChica && !x.rifa) {
-              x.cajaChica = a.cuotaCajaChica
-              x.rifa = a.cuotaRifa
-            }
-          })
-      })
+    // Una sola cuenta de nube por grupo. Con `requireAuth` la base no se abre hasta iniciar sesión (pantalla propia, en español).
+    // `nameSuffix: false` deja el mismo nombre de base en el aparato (grupo-ahorro-nube).
+    this.cloud.configure({ databaseUrl: URL_NUBE, requireAuth: true, customLoginGui: true, nameSuffix: false })
   }
 }
 
 export const db = new AhorroDB()
+
+/** Id de un ahorrador: se deduce de su número de libreta. */
+export const idPersona = (libreta: number): Id => 'per' + libreta
+
+/** Id de una reunión: se deduce de su fecha original, así todos los aparatos generan la misma. */
+export const idSesion = (fechaOriginal: FechaISO): Id => 'ses' + fechaOriginal
+
+const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+/** Id nuevo, único y ordenable por tiempo (`ms` solo se cambia al migrar datos viejos, para conservar su orden): prefijo de 3 letras + hora (base 36, 9 caracteres) + 10 caracteres al azar. */
+export function nuevoId(prefijo: string, ms: number = Date.now()): Id {
+  const hora = ms.toString(36).padStart(9, '0')
+  const azar = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => BASE36[b % 36]).join('')
+  return prefijo + hora + azar
+}
+
+// Todo lo que se crea sin id recibe uno nuevo (así los `add({...})` no tienen que pasarlo).
+// En Dexie hay que devolver la llave desde el gancho; Dexie la copia al objeto.
+const PREFIJOS: [Dexie.Table<{ id?: Id }, Id>, string][] = [
+  [db.asistencias, 'asi'],
+  [db.multas, 'mul'],
+  [db.prestamos, 'pre'],
+  [db.pagos, 'pag'],
+  [db.salidas, 'sal'],
+  [db.historial, 'his'],
+  [db.usuarios, 'usu'],
+] as unknown as [Dexie.Table<{ id?: Id }, Id>, string][]
+for (const [tabla, prefijo] of PREFIJOS) {
+  tabla.hook('creating', (llave, obj) => {
+    if (llave != null) return
+    const id = nuevoId(prefijo)
+    obj.id = id
+    return id
+  })
+}
+db.personas.hook('creating', (llave, obj) => {
+  if (llave != null) return
+  const id = idPersona(obj.libreta)
+  obj.id = id
+  return id
+})
+db.sesiones.hook('creating', (llave, obj) => {
+  if (llave != null) return
+  const id = idSesion(obj.fechaOriginal)
+  obj.id = id
+  return id
+})
 
 /*
  * Constancia automática: todo lo que se crea queda con el nombre de quien lo registró
@@ -363,7 +387,7 @@ export function selloCobro(): { cobradoPor?: string; cobradoEn: string } {
 export const CLAVE_SESION = 'usuario-actual'
 
 /** Quién está usando la app ahora (lo guarda la pantalla de acceso). */
-export function usuarioEnSesion(): { id: number; nombre: string; rol: Rol } | null {
+export function usuarioEnSesion(): { id: Id; nombre: string; rol: Rol } | null {
   try {
     const v = sessionStorage.getItem(CLAVE_SESION)
     return v ? JSON.parse(v) : null

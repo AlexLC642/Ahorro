@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useSearchParams } from 'react-router-dom'
-import { anotar, db, multaSemanal, type Asistencia as TAsistencia, type Multa, type PagoPrestamo, type Persona, type Sesion } from '../db'
+import { anotar, db, multaSemanal, type Id, type Asistencia as TAsistencia, type Multa, type PagoPrestamo, type Persona, type Sesion } from '../db'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useReloj, useToast } from '../lib/hooks'
-import { aISO, fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
+import { useNube } from '../lib/sincronizacion'
+import { aISO, fechaCorta, fechaLarga, fechaMedia, hoyISO, normalizar, porRegistro, q, redondear, sumar } from '../lib/formato'
 import { esFechaMovida, numeroSemana, ordenarSesiones, sesionSugerida } from '../lib/sesiones'
 import { Aviso, Boton, Encabezado, Insignia, Modal, Segmentado, Selector, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
 import { Desglose } from '../components/Cajas'
@@ -22,7 +23,7 @@ export default function Asistencia() {
   // undefined mientras carga; 0 si de verdad no hay reuniones en el calendario
   const totalSesiones = useLiveQuery(() => db.sesiones.count(), [])
   const personas = useLiveQuery(() => db.personas.toArray(), [], [] as Persona[])
-  const [sesionId, setSesionId] = useState<number | null>(null)
+  const [sesionId, setSesionId] = useState<Id | null>(null)
   const [texto, setTexto] = useState('')
   const [porNombre, setPorNombre] = useState(false)
   const [seleccion, setSeleccion] = useState<number | null>(null)
@@ -35,8 +36,8 @@ export default function Asistencia() {
   const [params] = useSearchParams()
   useEffect(() => {
     if (sesionId != null || !sesiones.length) return
-    const pedida = Number(params.get('sesion'))
-    setSesionId(sesiones.some((s) => s.id === pedida) ? pedida : (sesionSugerida(sesiones)?.id ?? null))
+    const pedida = params.get('sesion')
+    setSesionId(sesiones.some((s) => s.id === pedida) && pedida ? pedida : (sesionSugerida(sesiones)?.id ?? null))
   }, [sesiones, sesionId, params])
 
   const sesion = sesiones.find((s) => s.id === sesionId)
@@ -45,7 +46,7 @@ export default function Asistencia() {
   const asistencias = useLiveQuery(() => (sesionId ? db.asistencias.where({ sesionId }).toArray() : []), [sesionId], [])
   const multasSesion = useLiveQuery(() => (sesionId ? db.multas.where({ sesionPagoId: sesionId }).toArray() : []), [sesionId], [])
   const pagosSesion = useLiveQuery(() => (sesionId ? db.pagos.where({ sesionId }).toArray() : []), [sesionId], [])
-  const cajaDe = useLiveQuery(async () => new Map((await db.prestamos.toArray()).map((p) => [p.id!, p.caja])), [], new Map())
+  const cajaDe = useLiveQuery(async () => new Map((await db.prestamos.toArray()).map((p) => [p.id, p.caja])), [], new Map())
   const reloj = useReloj()
 
   const mapa = useMemo(() => new Map(personas.map((p) => [p.libreta, p])), [personas])
@@ -77,7 +78,7 @@ export default function Asistencia() {
 
 
   // Totales del día: ahorro, multas (la semanal + las cobradas) y lo de cada caja por separado
-  const deCaja = (p: { prestamoId: number }) => cajaDe.get(p.prestamoId) ?? 'chica'
+  const deCaja = (p: { prestamoId: Id }) => cajaDe.get(p.prestamoId) ?? 'chica'
   const interesChica = (p: (typeof pagosSesion)[number]) => !!p.interesACajaChica || deCaja(p) === 'chica'
   const totales = {
     ahorro: sumar(asistencias, (a) => a.ahorro),
@@ -167,7 +168,7 @@ export default function Asistencia() {
           <Selector
             value={sesionId ?? ''}
             onChange={(e) => {
-              setSesionId(Number(e.target.value))
+              setSesionId(e.target.value)
               setSeleccion(null)
             }}
             aria-label="Cambiar fecha de reunión"
@@ -430,6 +431,7 @@ function CerrarDia({
   onHecho: (m: string) => void
 }) {
   const ajustes = useAjustes()
+  const nube = useNube()
   const ausentes = activos.filter((p) => !presentes.has(p.libreta))
   const [multar, setMultar] = useState(true)
   const [trabajando, setTrabajando] = useState(false)
@@ -461,7 +463,7 @@ function CerrarDia({
           cargando={trabajando}
           onClick={() =>
             correr(async () => {
-              await db.sesiones.update(sesion.id!, { estado: 'pendiente' })
+              await db.sesiones.update(sesion.id, { estado: 'pendiente' })
               await anotar('reunion', `Reabrió el día ${fechaCorta(sesion.fecha)}`)
               onCerrar()
               onHecho('Día reabierto')
@@ -497,30 +499,36 @@ function CerrarDia({
             </label>
           </>
         )}
+        {!nube.alDia && (
+          <Aviso tipo="alerta">
+            Este aparato no está sincronizado. Puede que otro cobrador tenga llegadas que aquí no se ven; si cierra ahora, a esas personas se les marcará falta (se corregirá sola al sincronizar). ¿Cerrar de todos modos?
+          </Aviso>
+        )}
         {error && <Aviso tipo="error">{error}</Aviso>}
         <Boton
           className="w-full"
           grande
+          variante={nube.alDia ? 'primario' : 'secundario'}
           cargando={trabajando}
           onClick={() =>
             correr(async () => {
             await db.transaction('rw', db.multas, db.sesiones, async () => {
               if (multar) {
                 // Quien falta debe la multa semanal (Q5) y la de no asistir (Q2); cada una se crea una sola vez por reunión
-                const existentes = await db.multas.where({ sesionId: sesion.id! }).toArray()
+                const existentes = await db.multas.where({ sesionId: sesion.id }).toArray()
                 const crear = (tipo: 'semanal' | 'no_asistio', monto: number, descripcion: string) => {
                   if (!(monto > 0)) return []
                   const ya = new Set(existentes.filter((m) => m.tipo === tipo).map((m) => m.libreta))
                   return ausentes
                     .filter((p) => !ya.has(p.libreta))
-                    .map((p) => ({ libreta: p.libreta, sesionId: sesion.id!, tipo, descripcion, monto, pagada: false }))
+                    .map((p) => ({ libreta: p.libreta, sesionId: sesion.id, tipo, descripcion, monto, pagada: false }))
                 }
                 await db.multas.bulkAdd([
                   ...crear('semanal', multaSemanal(ajustes), `Multa semanal (faltó ${fechaMedia(sesion.fecha)})`),
                   ...crear('no_asistio', ajustes.multas.no_asistio, `No asistió (${fechaMedia(sesion.fecha)})`),
                 ])
               }
-              await db.sesiones.update(sesion.id!, { estado: 'cerrada' })
+              await db.sesiones.update(sesion.id, { estado: 'cerrada' })
             })
             await anotar(
               'reunion',
@@ -534,7 +542,7 @@ function CerrarDia({
             })
           }
         >
-          Cerrar el día
+          {nube.alDia ? 'Cerrar el día' : 'Cerrar de todos modos'}
         </Boton>
       </div>
     </Modal>
@@ -596,7 +604,7 @@ function ListaDelDia({
       orden === 'numero'
         ? x.p.libreta - y.p.libreta
         : // Por llegada: el último que llegó arriba; los que faltan al final
-          (y.a?.hora ?? '').localeCompare(x.a?.hora ?? '') || (y.a?.id ?? 0) - (x.a?.id ?? 0) || x.p.libreta - y.p.libreta,
+          (y.a?.hora ?? '').localeCompare(x.a?.hora ?? '') || (y.a && x.a ? porRegistro(y.a, x.a) : 0) || x.p.libreta - y.p.libreta,
     )
   const conLlegada = visibles.filter((f) => f.a)
   const T = {

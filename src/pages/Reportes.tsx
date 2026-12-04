@@ -3,7 +3,7 @@ import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Search } from 'lucide-react'
-import { db, multaSemanal, type Ajustes, type Persona } from '../db'
+import { db, multaSemanal, type Ajustes, type Id, type Persona } from '../db'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, fechaLarga, fechaMedia, horaMas1, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
@@ -133,7 +133,7 @@ function SinResultados({ columnas, texto = 'Nadie coincide con la búsqueda.' }:
 // =====================================================================
 function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   const activas = d.sesiones.filter((s) => s.estado !== 'cancelada')
-  const [sesionId, setSesionId] = useState<number | undefined>(() => sesionSugerida(d.sesiones)?.id)
+  const [sesionId, setSesionId] = useState<Id | undefined>(() => sesionSugerida(d.sesiones)?.id)
   const [soloAsistentes, setSoloAsistentes] = useState(false)
   const [buscar, setBuscar] = useState('')
   const sesion = activas.find((s) => s.id === sesionId) ?? activas[0]
@@ -281,7 +281,7 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
   return (
     <>
       <div className="no-imprimir flex flex-wrap items-center gap-3">
-        <Selector value={sesion.id} onChange={(e) => setSesionId(Number(e.target.value))} className="!w-auto" aria-label="Reunión">
+        <Selector value={sesion.id} onChange={(e) => setSesionId(e.target.value)} className="!w-auto" aria-label="Reunión">
           {activas.map((s, i) => (
             <option key={s.id} value={s.id}>
               {String(i + 1).padStart(2, '0')} · {fechaCorta(s.fecha)}
@@ -416,7 +416,7 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
         </p>
       </Tarjeta>
 
-      <CobradoPorCobrador d={d} sesionId={sesion.id!} fecha={sesion.fecha} ajustes={ajustes} />
+      <CobradoPorCobrador d={d} sesionId={sesion.id} fecha={sesion.fecha} ajustes={ajustes} />
     </>
   )
 }
@@ -425,9 +425,9 @@ function VistaSemana({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
  * Lo que recibió cada cobrador en una reunión: llegadas (ahorro y multa semanal),
  * pagos de préstamos por caja y multas cobradas. Sirve para cuadrar el dinero de cada quien.
  */
-function CobradoPorCobrador({ d, sesionId, fecha, ajustes }: { d: Datos; sesionId: number; fecha: string; ajustes: Ajustes }) {
+function CobradoPorCobrador({ d, sesionId, fecha, ajustes }: { d: Datos; sesionId: Id; fecha: string; ajustes: Ajustes }) {
   const { esAdmin, usuario } = useAdmin()
-  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id, p.caja]))
   const porQuien = new Map<string, { llegadas: number; ahorro: number; multas: number; grande: number; chica: number }>()
   const de = (n?: string) => {
     const k = n || 'Sin dato'
@@ -1218,8 +1218,8 @@ function VistaCierre({ d, ajustes }: { d: Datos; ajustes: Ajustes }) {
 
   // ---------- Detalle al tocar un valor ----------
   const nombreDe = (l: number) => d.personas.find((p) => p.libreta === l)?.nombre ?? `Libreta ${l}`
-  const fechaSesion = new Map(d.sesiones.map((x) => [x.id!, x.fecha]))
-  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const fechaSesion = new Map(d.sesiones.map((x) => [x.id, x.fecha]))
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id, p.caja]))
   const alFondo = (x: (typeof d.pagos)[number]) => !!x.interesACajaChica || cajaDe.get(x.prestamoId) === 'chica'
 
   const verIntereses = () =>

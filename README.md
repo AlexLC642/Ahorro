@@ -23,10 +23,40 @@ corepack pnpm iconos      # regenerar los íconos PNG si cambia public/icon.svg
 3. Cada vez que se suba un cambio a GitHub, Vercel publica la nueva versión sola,
    y los celulares se actualizan solos la próxima vez que abran la app con internet.
 
-**Importante sobre los datos:** publicar la app no publica ni sincroniza los registros
-del grupo. Ahorros, préstamos, usuarios y PIN se guardan en el navegador de cada aparato;
-cada celular tiene sus propios datos. Para que varias personas compartan los mismos
-registros se necesitaría agregar un servidor, una base de datos y acceso multiusuario.
+4. **Autorizar la dirección en la nube** (una sola vez por dirección). Dexie Cloud solo acepta las
+   direcciones que se le indican. Desde esta carpeta (`app`, donde está `dexie-cloud.key`; ese archivo es
+   secreto: no se sube a GitHub ni se comparte):
+
+   ```bash
+   corepack pnpm dlx dexie-cloud whitelist https://<su-app>.vercel.app
+   ```
+
+   Si la app se publica con otra dirección (o se prueba en otra), se repite con esa dirección.
+
+## Sincronización entre aparatos
+
+Los registros del grupo se comparten entre todos los celulares y computadoras con **Dexie Cloud**.
+Hay **una sola cuenta de nube para todo el grupo** (un correo); los usuarios con PIN siguen siendo los de
+Ajustes → Usuarios, y como también se sincronizan, un usuario creado en un aparato entra en los demás.
+
+- **Conectar un aparato (una sola vez, con internet):** al abrir la app aparece **“Conectar este aparato”**.
+  Escriba el correo del grupo, le llega un código por correo, escríbalo, y la app baja los datos
+  (“Bajando los datos del grupo…”). Después ya pide el nombre y el PIN como siempre.
+- **Sin internet funciona igual.** Todo lo que se registra queda en el aparato y **sube solo** cuando vuelve
+  la conexión; lo de los demás aparatos también baja solo. Solo la primera vez hace falta internet.
+- **Indicador:** abajo del menú (y arriba en el celular) se ve **Sincronizado** (con “hace N min”),
+  **Sincronizando…**, **Sin internet · se guardará y subirá solo** o **No se pudo sincronizar** (con *Reintentar*).
+  Si la cuenta de la nube venciera, avisa que los datos siguen en el aparato pero ya no se comparten.
+- **Cerrar el día sin sincronizar:** si el aparato no está al día, la app avisa antes de cerrar, porque otro cobrador
+  podría tener llegadas que aquí aún no se ven (esas multas por falta se corrigen solas al sincronizar).
+- **Tarjeta “Revisar”** (Inicio, solo administrador): cuando dos aparatos registran lo mismo sin internet
+  (una llegada o un pago de préstamo cobrado dos veces, una multa pagada de más) la app arregla sola lo seguro y
+  deja aquí lo que necesita decisión, con botones para juntar o devolver lo cobrado de más. Todo queda en el historial.
+- **Si falta alguien:** el administrador puede crear un usuario **suplente** (Ajustes → Usuarios, rol cobrador)
+  para que esa persona cobre desde su propio aparato; al sincronizar, el usuario aparece en todos.
+- **Cargar un respaldo** reemplaza los datos de **todos** los aparatos: pide escribir REEMPLAZAR y es solo del administrador.
+- **Desconectar un aparato** (Ajustes → Respaldo y celular): borra los datos de ese aparato (siguen en la nube);
+  si tenía cambios sin subir, se pierden. Para usarlo otra vez hay que conectarlo de nuevo.
 
 ## Instalar en el celular
 
@@ -40,7 +70,7 @@ y el teléfono no borra los datos.
 
 - **Acceso**: la primera vez se crea el **administrador** (nombre + PIN de 4 a 6 números). Después, cada
   persona elige su nombre y escribe su PIN (o usa **huella / Face ID**, que se activa en *Mi cuenta*).
-  La sesión se cierra sola tras 30 minutos sin uso. Los usuarios viven en el aparato (no hace falta internet).
+  La sesión se cierra sola tras 30 minutos sin uso. El acceso con PIN no necesita internet.
 - **Roles**: el **cobrador** ve el inicio, registra llegadas y cobros, **da préstamos**, cobra intereses y abonos,
   inscribe ahorradores y consulta los reportes (solo ve su propio historial y lo que él cobró). **No puede borrar nada**;
   si corrige una llegada del día queda anotado. El **administrador** además borra/corrige, cierra el día, ve el historial
@@ -61,7 +91,7 @@ y el teléfono no borra los datos.
   atrasados, multas), ahorro por reunión, pendientes y actividad reciente.
 - **Cobro del día**: escribir el número de libreta → Enter → ahorro → Enter. En la misma pantalla se cobran
   multas pendientes, intereses y abonos de préstamos.
-- **Respaldo**: Ajustes → *Descargar respaldo*, cada semana. Los datos viven solo en el aparato.
+- **Respaldo**: Ajustes → *Descargar respaldo*, cada semana. Aunque los datos se comparten por la nube, el respaldo es su copia propia.
 - **Caja**: Reportes → Caja muestra, día por día, lo que entró, lo que salió y lo disponible para prestar. Ahí se registran las salidas de dinero (gastos, devolución de ahorro). Al dar un préstamo se ve el disponible de esa fecha.
 - **Reportes (PDF y Excel)**: listado de la semana, reporte por mes o del ciclo (lo que entró, lo acumulado y a quién pertenece cada cosa), cierre y reparto, historial de todo lo que se hizo, estado de cuenta de cada libreta, lista de ahorradores, préstamos y calendario.
 - **Validaciones**: no deja guardar datos incompletos o imposibles (montos negativos, abonos mayores a la deuda, préstamos fuera del máximo, nombres incompletos, teléfonos mal escritos, fechas fuera de orden) y pide confirmación en situaciones raras (persona retirada, fuera de horario, reunión futura).
@@ -84,5 +114,5 @@ y el teléfono no borra los datos.
 
 ## Tecnologías
 
-React + TypeScript + Vite + Tailwind · Dexie (IndexedDB) para guardar en el aparato ·
+React + TypeScript + Vite + Tailwind · Dexie (IndexedDB) para guardar en el aparato y Dexie Cloud para sincronizar ·
 vite-plugin-pwa (sin internet + instalable) · WebAuthn (huella/rostro) · SheetJS (Excel).

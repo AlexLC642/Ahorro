@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
-import { anotar, db, obtenerAjustes, type Persona } from '../db'
+import { anotar, db, idPersona, obtenerAjustes, type Persona } from '../db'
 import { useAdmin } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, hoyISO, normalizar, q, sumar } from '../lib/formato'
@@ -298,7 +298,7 @@ function Importar({ abierto, onCerrar, existentes, onHecho }: { abierto: boolean
                   // Los que vienen del listado son integrantes desde el inicio del ciclo
                   const { fechaInicio } = await obtenerAjustes()
                   const ingreso = hoyISO() < fechaInicio ? fechaInicio : hoyISO()
-                  await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, activo: true, fechaIngreso: ingreso })))
+                  await db.personas.bulkAdd(nuevos.map((p) => ({ ...p, id: idPersona(p.libreta), activo: true, fechaIngreso: ingreso })))
                   await anotar('persona', `Importó ${nuevos.length} ahorradores desde Excel (libretas ${nuevos[0].libreta} a ${nuevos[nuevos.length - 1].libreta})`)
                   onHecho(`Se importaron ${nuevos.length} ahorradores`)
                   cerrar()

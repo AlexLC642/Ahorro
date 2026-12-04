@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { anotar, db, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
+import { anotar, db, idPersona, type Caja, type PagoPrestamo, type Persona, type Prestamo } from '../db'
 import { validarFecha, validarMonto, validarPlazo, validarTasa } from '../lib/validar'
 import { disponibleAl, useCaja } from '../lib/caja'
 import { Loader2, Wallet } from 'lucide-react'
 import { useAdmin, useAjustes } from '../lib/contexto'
-import { fechaCorta, fechaMedia, hoyISO, q, redondear, sumar, sumarMeses } from '../lib/formato'
+import { fechaCorta, fechaMedia, hoyISO, porRegistro, q, redondear, sumar, sumarMeses } from '../lib/formato'
 import { estadoPrestamo, nombreCaja, ordinal, reunionParaPagar } from '../lib/prestamos'
 import { sesionSugerida } from '../lib/sesiones'
+import { borrarPago } from '../lib/reconciliar'
 import { HILO_CAJA, InsigniaCaja } from './Cajas'
 import { Aviso, Boton, Campo, Dato, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal } from './ui'
 
@@ -16,7 +17,7 @@ export function numeroPrestamo(p: Prestamo, todos: Prestamo[]): number {
   return (
     todos
       .filter((x) => x.libreta === p.libreta && x.caja === p.caja)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.id ?? 0) - (b.id ?? 0))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || porRegistro(a, b))
       .findIndex((x) => x.id === p.id) + 1
   )
 }
@@ -28,7 +29,7 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
   const [errorBorrar, setErrorBorrar] = useState<string | null>(null)
   const [borrando, setBorrando] = useState(false)
   const est = estadoPrestamo(prestamo, pagos)
-  const mios = pagos.filter((x) => x.prestamoId === prestamo.id).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.id ?? 0) - (b.id ?? 0))
+  const mios = pagos.filter((x) => x.prestamoId === prestamo.id).sort((a, b) => a.fecha.localeCompare(b.fecha) || porRegistro(a, b))
   const origen = prestamo.origenId ? todos.find((x) => x.id === prestamo.origenId) : undefined
 
   return (
@@ -205,8 +206,8 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
                 setBorrando(true)
                 try {
                   await db.transaction('rw', db.prestamos, db.pagos, async () => {
-                    await db.pagos.where({ prestamoId: prestamo.id! }).delete()
-                    await db.prestamos.delete(prestamo.id!)
+                    await db.pagos.where({ prestamoId: prestamo.id }).delete()
+                    await db.prestamos.delete(prestamo.id)
                     // Si venía de una reestructuración, el préstamo original vuelve a estar activo
                     if (prestamo.origenId) await db.prestamos.update(prestamo.origenId, { estado: 'activo' })
                   })
@@ -235,22 +236,6 @@ export function TarjetaPrestamo({ prestamo, todos, pagos, persona }: { prestamo:
       </Modal>
     </div>
   )
-}
-
-/** Borra un pago y recalcula los saldos de los pagos siguientes. */
-async function borrarPago(pago: PagoPrestamo) {
-  await db.transaction('rw', db.pagos, db.prestamos, async () => {
-    await db.pagos.delete(pago.id!)
-    const p = await db.prestamos.get(pago.prestamoId)
-    if (!p) return
-    const resto = (await db.pagos.where({ prestamoId: p.id! }).toArray()).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.id ?? 0) - (b.id ?? 0))
-    let saldo = p.monto
-    for (const r of resto) {
-      saldo = redondear(saldo - r.abono)
-      if (r.saldoDespues !== saldo) await db.pagos.update(r.id!, { saldoDespues: saldo })
-    }
-    if (p.estado === 'pagado' && saldo > 0) await db.prestamos.update(p.id!, { estado: 'activo' })
-  })
 }
 
 /** Pago de interés y/o abono a un préstamo (desde la libreta o desde la página de su caja). */
@@ -287,7 +272,7 @@ export function FormPago({ prestamo, pagos, onListo }: { prestamo: Prestamo; pag
           const sesion = await db.sesiones.where({ fecha }).first()
           await db.transaction('rw', db.pagos, db.prestamos, async () => {
             await db.pagos.add({
-              prestamoId: prestamo.id!,
+              prestamoId: prestamo.id,
               libreta: prestamo.libreta,
               fecha,
               sesionId: sesion?.id,
@@ -297,9 +282,9 @@ export function FormPago({ prestamo, pagos, onListo }: { prestamo: Prestamo; pag
               interesDoble: est.atrasado && i >= est.interesSugerido && est.interesSugerido > est.interesMes,
               nota: nota.trim() || undefined,
             })
-            if (saldoDespues <= 0) await db.prestamos.update(prestamo.id!, { estado: 'pagado' })
+            if (saldoDespues <= 0) await db.prestamos.update(prestamo.id, { estado: 'pagado' })
           })
-          const quien = (await db.personas.get(prestamo.libreta))?.nombre ?? `libreta ${prestamo.libreta}`
+          const quien = (await db.personas.get(idPersona(prestamo.libreta)))?.nombre ?? `libreta ${prestamo.libreta}`
           await anotar('pago', `${quien} · ${nombreCaja(prestamo.caja)} ${fechaCorta(fecha)}: interés ${q(i)}, abono ${q(a)}, queda debiendo ${q(saldoDespues)}`, {
             libreta: prestamo.libreta,
             monto: redondear(i + a),
@@ -428,7 +413,7 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
       await db.transaction('rw', db.pagos, db.prestamos, async () => {
         if (Number(interesFinal) > 0) {
           await db.pagos.add({
-            prestamoId: prestamo.id!,
+            prestamoId: prestamo.id,
             libreta: prestamo.libreta,
             fecha,
             sesionId: sesion?.id,
@@ -439,7 +424,7 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
             nota: 'Último interés por reestructuración (va a Caja Chica)',
           })
         }
-        await db.prestamos.update(prestamo.id!, { estado: 'reestructurado' })
+        await db.prestamos.update(prestamo.id, { estado: 'reestructurado' })
         await db.prestamos.add({
           libreta: prestamo.libreta,
           caja: prestamo.caja,
@@ -452,7 +437,7 @@ function FormReestructurar({ prestamo, pagos, onListo }: { prestamo: Prestamo; p
           nota: nota.trim() || `Ampliación de ${q(masDinero)}`,
         })
       })
-      const quien = (await db.personas.get(prestamo.libreta))?.nombre ?? `libreta ${prestamo.libreta}`
+      const quien = (await db.personas.get(idPersona(prestamo.libreta)))?.nombre ?? `libreta ${prestamo.libreta}`
       await anotar(
         'prestamo',
         `${quien} amplió su préstamo de ${nombreCaja(prestamo.caja)} (reestructuración): debía ${q(est.saldo)} + ${q(masDinero)} más → nuevo préstamo ${q(nuevoMonto)} al ${Number(tasa)}% por ${plazo} meses; último interés ${q(Number(interesFinal) || 0)} a Caja Chica`,
@@ -607,7 +592,7 @@ export function FormPrestamo({ libretaInicial, cajaInicial, onListo }: { libreta
   const n = Number(libreta)
   const info = useLiveQuery(async () => {
     if (!Number.isInteger(n) || n <= 0) return null
-    const persona = await db.personas.get(n)
+    const persona = await db.personas.get(idPersona(n))
     if (!persona) return { persona: undefined, ahorrado: 0, activos: [] as Prestamo[] }
     const ahorrado = sumar(await db.asistencias.where({ libreta: n }).toArray(), (a) => a.ahorro)
     const activos = (await db.prestamos.where({ libreta: n }).toArray()).filter((p) => p.estado === 'activo')

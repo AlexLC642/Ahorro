@@ -13,9 +13,74 @@ import { fechaCorta, horaMas1, hoyISO, NOMBRE_DIA, q } from '../lib/formato'
 import { diasEntre } from '../lib/sesiones'
 import { HILO_CAJA, InsigniaCaja } from '../components/Cajas'
 import { generarCalendario } from '../lib/sesiones'
-import { exportarRespaldo, importarRespaldo, leerInfoRespaldo, ultimoRespaldo } from '../lib/respaldo'
+import { haceCuanto, CLAVE_SINCRONIZADO, CLAVE_ULTIMA_SINCRONIZACION, guardarClave } from '../lib/nube'
+import { useNube } from '../lib/sincronizacion'
+import { exportarRespaldo, importarRespaldo, leerInfoRespaldo, PALABRA_REEMPLAZAR, ultimoRespaldo } from '../lib/respaldo'
 import { Aparecer, Aviso, Boton, Campo, Encabezado, Entrada, EntradaDigitos, EntradaQ, Insignia, Modal, Segmentado, Selector, Tarjeta, Toast, EsqueletoPagina } from '../components/ui'
-import { CalendarDays, Check, CheckCircle2, CircleAlert, Download, HandCoins, HardDriveDownload, Smartphone, Upload, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { Cloud, CalendarDays, Check, CheckCircle2, CircleAlert, Download, HandCoins, HardDriveDownload, Smartphone, Upload, Users, Wallet, type LucideIcon } from 'lucide-react'
+
+/** Cuenta de la nube de este aparato y cómo desconectarlo. */
+function TarjetaNube() {
+  const nube = useNube()
+  const [confirmar, setConfirmar] = useState(false)
+  const [saliendo, setSaliendo] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const desconectar = async () => {
+    setSaliendo(true)
+    setError(null)
+    try {
+      await db.cloud.logout()
+      guardarClave(CLAVE_SINCRONIZADO, null)
+      guardarClave(CLAVE_ULTIMA_SINCRONIZACION, null)
+      try {
+        sessionStorage.clear()
+      } catch {
+        /* sin almacenamiento */
+      }
+      window.location.reload()
+    } catch (e) {
+      setError((e as Error).message?.includes('cancelled') ? null : `No se pudo desconectar: ${(e as Error).message}`)
+      setSaliendo(false)
+      setConfirmar(false)
+    }
+  }
+  const estado = {
+    'al-dia': `Sincronizado ${haceCuanto(nube.ultima)}`.trim(),
+    sincronizando: 'Sincronizando…',
+    'sin-internet': nube.ultima ? `Sin internet · última vez ${haceCuanto(nube.ultima)}` : 'Sin internet',
+    error: 'No se pudo sincronizar',
+    vencida: 'La cuenta de la nube venció: los datos siguen aquí pero no se comparten',
+  }[nube.estado]
+  return (
+    <Tarjeta titulo="Nube del grupo" icono={Cloud}>
+      <div className="space-y-3">
+        <p className="text-[15px] text-gray-700">
+          Cuenta de la nube: <b className="font-semibold text-gray-900">{nube.correo ?? 'sin conectar'}</b> · {estado}
+        </p>
+        <p className="text-[14px] text-gray-600">Todos los aparatos del grupo comparten los mismos datos con esta cuenta. Funciona sin internet y sube solo al volver la conexión.</p>
+        {error && <Aviso tipo="error">{error}</Aviso>}
+        <Boton variante="secundario" onClick={() => setConfirmar(true)}>
+          Desconectar este aparato
+        </Boton>
+      </div>
+      <Modal abierto={confirmar} onCerrar={() => !saliendo && setConfirmar(false)} titulo="Desconectar este aparato">
+        <div className="space-y-4">
+          <Aviso tipo="alerta">
+            Los datos de este aparato se borran (siguen en la nube y en los demás aparatos). {nube.alDia ? 'Todo lo de este aparato ya está subido.' : 'Este aparato no está al día: se perderán los cambios que no se hayan subido.'} Para volver a usarlo tendrá que conectarlo otra vez, con internet.
+          </Aviso>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse">
+            <Boton variante="peligro" cargando={saliendo} onClick={desconectar}>
+              Desconectar
+            </Boton>
+            <Boton variante="fantasma" onClick={() => setConfirmar(false)} disabled={saliendo}>
+              Cancelar
+            </Boton>
+          </div>
+        </div>
+      </Modal>
+    </Tarjeta>
+  )
+}
 
 function TarjetaCelular() {
   const { instalada, puedeInstalar, esIOS, instalar } = useInstalar()
@@ -144,9 +209,11 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
   const [restaurando, setRestaurando] = useState(false)
   const [descargandoActual, setDescargandoActual] = useState(false)
   const [restaurado, setRestaurado] = useState(false)
+  const [palabra, setPalabra] = useState('')
   const cerrarRestaurar = () => {
     if (restaurando || restaurado) return
     setArchivoRestaurar(null)
+    setPalabra('')
     setErrRestaurar(null)
   }
   const descargarActual = async () => {
@@ -162,11 +229,11 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
     }
   }
   const reemplazarDatos = async () => {
-    if (!archivoRestaurar || restaurando) return
+    if (!archivoRestaurar || restaurando || palabra.trim().toUpperCase() !== PALABRA_REEMPLAZAR) return
     setRestaurando(true)
     setErrRestaurar(null)
     try {
-      await importarRespaldo(archivoRestaurar)
+      await importarRespaldo(archivoRestaurar, true)
       setRestaurado(true)
       setTimeout(() => window.location.reload(), 1800)
     } catch (e) {
@@ -224,7 +291,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
               </div>
             </div>
             <p className="border-t border-gray-100 px-4 py-3 text-[14px] text-gray-600 sm:px-5">
-              Los datos se guardan <b className="font-semibold text-gray-800">solo en este aparato</b>. Descargue un respaldo cada semana y guárdelo en una USB, en Drive o mándelo por WhatsApp. Si el aparato se pierde o se daña, con ese archivo recupera todo.
+              Los datos se guardan en este aparato y se comparten con los demás por la nube. Aun así, descargue un respaldo cada semana y guárdelo en una USB, en Drive o mándelo por WhatsApp: es su copia propia por si algo sale mal.
             </p>
             <div className="flex flex-wrap gap-2 border-t border-gray-100 px-4 py-4 sm:px-5">
               <Boton
@@ -259,6 +326,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
             </div>
           </section>
 
+          <TarjetaNube />
           <TarjetaCelular />
         </div>
       )}
@@ -458,8 +526,13 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
               {infoRestaurar?.ahorradores != null && <div>Contiene {infoRestaurar.ahorradores} ahorradores</div>}
             </div>
             <Aviso tipo="alerta">
-              <b className="font-semibold">TODOS los datos de este aparato serán reemplazados</b> por los de este archivo. Lo que se haya registrado después de esa fecha se perderá. Si tiene dudas, descargue primero un respaldo de lo que hay ahora.
+              <b className="font-semibold">Esto reemplaza los datos de TODOS los aparatos del grupo</b> por los de este archivo. Lo que se haya registrado después de esa fecha se perderá en todos. Si tiene dudas, descargue primero un respaldo de lo que hay ahora.
             </Aviso>
+            {!restaurado && (
+              <Campo etiqueta={`Escriba ${PALABRA_REEMPLAZAR} para continuar`}>
+                <Entrada value={palabra} onChange={(e) => setPalabra(e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+              </Campo>
+            )}
             {errRestaurar && (
               <div role="alert">
                 <Aviso tipo="error">{errRestaurar}</Aviso>
@@ -472,7 +545,7 @@ function FormAjustes({ inicial }: { inicial: TAjustes }) {
             )}
             {!restaurado && (
               <div className="flex flex-col gap-2 sm:flex-row-reverse">
-                <Boton variante="peligro" onClick={reemplazarDatos} cargando={restaurando} disabled={descargandoActual}>
+                <Boton variante="peligro" onClick={reemplazarDatos} cargando={restaurando} disabled={descargandoActual || palabra.trim().toUpperCase() !== PALABRA_REEMPLAZAR}>
                   Reemplazar datos
                 </Boton>
                 <Boton variante="secundario" icono={Download} onClick={descargarActual} cargando={descargandoActual} disabled={restaurando}>

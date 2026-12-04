@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { anotar, db, type Persona } from '../db'
+import { anotar, db, idPersona, type Persona } from '../db'
 import { hoyISO, limpiarNombre, normalizar } from '../lib/formato'
 import { formatearTelefono, validarLibreta, validarNombre, validarTelefono } from '../lib/validar'
 import { Aviso, Boton, Campo, Entrada, EntradaDigitos, EntradaTelefono } from './ui'
@@ -44,11 +44,11 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
     if (rec != null) {
       if (validarLibreta(recomendado.trim())) return setError('El número de quien recomienda no es válido.')
       if (rec === n) return setError('Una persona no puede recomendarse a sí misma.')
-      if (!(await db.personas.get(rec))) return setError(`No existe la libreta ${rec} (quien recomienda).`)
+      if (!(await db.personas.get(idPersona(rec)))) return setError(`No existe la libreta ${rec} (quien recomienda).`)
     }
 
     if (!editando || n !== inicial?.libreta) {
-      const otra = await db.personas.get(n)
+      const otra = await db.personas.get(idPersona(n))
       if (otra) return setError(`La libreta ${n} ya es de ${otra.nombre}.`)
     }
     // Avisar si ya hay alguien con el mismo nombre (puede ser un error de captura)
@@ -56,6 +56,7 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
     if (mismoNombre && !confirm(`Ya existe “${mismoNombre.nombre}” con la libreta ${mismoNombre.libreta}. ¿Es otra persona y desea guardar de todos modos?`)) return
 
     const p: Persona = {
+      id: idPersona(n),
       libreta: n,
       nombre: nom,
       telefono: formatearTelefono(telefono),
@@ -70,7 +71,7 @@ export default function FormPersona({ inicial, onGuardado }: { inicial?: Partial
       // Cambió el número de libreta: mover todo su historial al nuevo número
       const viejo = inicial.libreta
       await db.transaction('rw', [db.personas, db.asistencias, db.multas, db.prestamos, db.pagos], async () => {
-        await db.personas.delete(viejo)
+        await db.personas.delete(idPersona(viejo))
         await db.personas.add(p)
         await db.asistencias.where({ libreta: viejo }).modify({ libreta: n })
         await db.multas.where({ libreta: viejo }).modify({ libreta: n })

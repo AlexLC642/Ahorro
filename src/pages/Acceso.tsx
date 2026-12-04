@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowLeft, Check, ChevronRight, Delete, Fingerprint, ShieldCheck, Upload, WifiOff } from 'lucide-react'
-import { anotar, CLAVE_SESION, db, NOMBRE_ROL, type Sesion, type Usuario } from '../db'
+import { anotar, CLAVE_SESION, db, NOMBRE_ROL, type Id, type Sesion, type Usuario } from '../db'
 import { useAjustes, useSesion } from '../lib/contexto'
 import { crearUsuario, iniciales, pinCorrecto, validarNombreUsuario, validarPin } from '../lib/acceso'
 import { contextoSeguro, llaveGuardada } from '../lib/biometria'
 import { fechaLarga, hoyISO } from '../lib/formato'
 import { cuandoPagar } from '../lib/prestamos'
 import { diasEntre, numeroSemana, ordenarSesiones } from '../lib/sesiones'
-import { importarRespaldo } from '../lib/respaldo'
+import { importarRespaldo, PALABRA_REEMPLAZAR } from '../lib/respaldo'
 import { Aviso, Avatar, Boton, Campo, Entrada, EntradaDigitos, Esqueleto } from '../components/ui'
 
 /** Variables CSS en línea (--i, --alto, --paso-desde…) */
-const vars = (v: Record<string, string | number>) => v as React.CSSProperties
+export const vars = (v: Record<string, string | number>) => v as React.CSSProperties
 
 const sinMovimiento = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
@@ -29,7 +29,7 @@ export default function Acceso() {
   const usuarios = useLiveQuery(() => db.usuarios.toArray())
   const sesiones = useLiveQuery(() => db.sesiones.toArray(), [], [] as Sesion[])
   const activos = (usuarios ?? []).filter((u) => u.activo).sort((a, b) => (a.rol === b.rol ? a.nombre.localeCompare(b.nombre) : a.rol === 'admin' ? -1 : 1))
-  const [elegido, setElegido] = useState<number | null>(null)
+  const [elegido, setElegido] = useState<Id | null>(null)
   // Hacia dónde se mueve el paso: 1 = adelante (elegir → PIN), -1 = atrás
   const [sentido, setSentido] = useState(1)
   const usuario = activos.length === 1 ? activos[0] : activos.find((u) => u.id === elegido)
@@ -38,8 +38,8 @@ export default function Acceso() {
   // Tocar un nombre con huella vinculada pide la huella de una vez (el toque cuenta como permiso del navegador)
   const elegir = (u: Usuario) => {
     setSentido(1)
-    setElegido(u.id!)
-    if (llaveGuardada(u.id!) && contextoSeguro()) void entrarConBiometria(u)
+    setElegido(u.id)
+    if (llaveGuardada(u.id) && contextoSeguro()) void entrarConBiometria(u)
   }
   const volver = () => {
     setSentido(-1)
@@ -49,6 +49,72 @@ export default function Acceso() {
   const paso = !usuarios ? 'cargando' : usuarios.length === 0 ? 'primer-uso' : activos.length === 0 ? 'sin-usuarios' : usuario ? `pin-${usuario.id}` : 'elegir'
   const reunion = proximaReunion(sesiones, ajustes)
 
+  return (
+    <MarcoLibreta
+      nombreGrupo={ajustes.nombreGrupo}
+      paso={paso}
+      sentido={sentido}
+      cabeceraMovil={
+        <>
+          <p className="revelar mt-2 text-[15px] text-anil-200" style={vars({ '--i': 2 })}>
+            {fechaLarga(hoyISO())}
+          </p>
+          {reunion && (
+            <p className="revelar mt-1 text-[15px] font-medium text-white" style={vars({ '--i': 3 })}>
+              {reunion.hoy ? `Hoy hay reunión · ${reunion.detalle}` : `Próxima reunión: ${reunion.corta} · ${reunion.cuando}`}
+            </p>
+          )}
+          <p className="revelar mt-1 text-[13px] text-anil-200" style={vars({ '--i': 4 })}>
+            <WifiOff className="mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
+            Funciona sin internet
+          </p>
+        </>
+      }
+      izquierda={<PaginaIzquierda nombreGrupo={ajustes.nombreGrupo} reunion={reunion} primerUso={usuarios?.length === 0} />}
+      tapaPie={`Ciclo ${ajustes.fechaInicio.slice(0, 4)}`}
+    >
+      {!usuarios ? (
+        <div className="space-y-3">
+          <Esqueleto className="h-8 w-44" />
+          <Esqueleto className="h-16" />
+          <Esqueleto className="h-16" />
+        </div>
+      ) : usuarios.length === 0 ? (
+        <PrimerUso />
+      ) : activos.length === 0 ? (
+        <SinUsuarios />
+      ) : usuario ? (
+        <PedirPin usuario={usuario} onVolver={activos.length > 1 ? volver : undefined} />
+      ) : (
+        <ElegirUsuario usuarios={activos} onElegir={elegir} />
+      )}
+    </MarcoLibreta>
+  )
+}
+
+/**
+ * La libreta abierta sobre la banda tejida, con la página derecha para lo que cambia (elegir usuario, PIN, conectar el aparato…).
+ * La reutilizan Acceso y la pantalla de conexión con la nube.
+ */
+export function MarcoLibreta({
+  nombreGrupo,
+  paso,
+  sentido = 1,
+  cabeceraMovil,
+  izquierda,
+  tapaPie,
+  children,
+}: {
+  nombreGrupo: string
+  /** Cambia cuando cambia el paso (para animar la entrada) */
+  paso: string
+  sentido?: number
+  /** Líneas bajo el nombre del grupo, en el celular */
+  cabeceraMovil: React.ReactNode
+  izquierda: React.ReactNode
+  tapaPie: string
+  children: React.ReactNode
+}) {
   // En el celular la página sigue el alto de su contenido con suavidad (si no, salta al cambiar de paso)
   const contenido = useRef<HTMLDivElement>(null)
   const [alto, setAlto] = useState<number>()
@@ -68,20 +134,9 @@ export default function Acceso() {
         <div className="mb-[122px] flex flex-col items-center text-center lg:hidden">
           <img src="/icon.svg" alt="" className="revelar size-10 rounded-md" style={vars({ '--i': 0 })} />
           <h1 className="revelar angosta mt-3 max-w-[16ch] text-[40px] font-bold leading-[0.95] tracking-[-0.02em] [text-wrap:balance]" style={vars({ '--i': 1 })}>
-            {ajustes.nombreGrupo}
+            {nombreGrupo}
           </h1>
-          <p className="revelar mt-2 text-[15px] text-anil-200" style={vars({ '--i': 2 })}>
-            {fechaLarga(hoyISO())}
-          </p>
-          {reunion && (
-            <p className="revelar mt-1 text-[15px] font-medium text-white" style={vars({ '--i': 3 })}>
-              {reunion.hoy ? `Hoy hay reunión · ${reunion.detalle}` : `Próxima reunión: ${reunion.corta} · ${reunion.cuando}`}
-            </p>
-          )}
-          <p className="revelar mt-1 text-[13px] text-anil-200" style={vars({ '--i': 4 })}>
-            <WifiOff className="mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
-            Funciona sin internet
-          </p>
+          {cabeceraMovil}
         </div>
 
         {/* La libreta descansa sobre la banda tejida, que cruza toda la pantalla */}
@@ -90,38 +145,22 @@ export default function Acceso() {
           <div className="libreta animate-entrada-tarde relative grid lg:grid-cols-2">
             {/* Hoja izquierda con su mitad del forro: gira sobre el lomo al abrir */}
             <div className="hoja-izq relative hidden lg:block">
-              <div className="cara forro h-full rounded-l-md py-3 pl-3 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)]">
-                <PaginaIzquierda nombreGrupo={ajustes.nombreGrupo} reunion={reunion} primerUso={usuarios?.length === 0} />
-              </div>
+              <div className="cara forro h-full rounded-l-md py-3 pl-3 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)]">{izquierda}</div>
               <div className="tapa forro absolute inset-0 grid place-items-center rounded-r-md p-10" aria-hidden>
                 <div className="w-full max-w-[280px] rounded-sm bg-white/95 px-6 py-5 text-center text-gray-900">
                   <img src="/icon.svg" alt="" className="mx-auto size-10 rounded-md" />
-                  <div className="angosta mt-3 text-[28px] font-bold leading-none">{ajustes.nombreGrupo}</div>
-                  <div className="mt-2 text-[13px] text-gray-600">Ciclo {ajustes.fechaInicio.slice(0, 4)}</div>
+                  <div className="angosta mt-3 text-[28px] font-bold leading-none">{nombreGrupo}</div>
+                  <div className="mt-2 text-[13px] text-gray-600">{tapaPie}</div>
                 </div>
               </div>
             </div>
 
-            {/* Hoja derecha: quién entra y el PIN */}
+            {/* Hoja derecha */}
             <div className="forro relative rounded-md p-2 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] lg:rounded-l-none lg:py-3 lg:pr-3 lg:pl-0">
               <div className="pagina-der tarjeta-acceso relative overflow-hidden rounded-sm bg-white text-gray-900 lg:h-full" style={alto === undefined ? undefined : { height: alto }}>
                 <div ref={contenido} className="flex flex-col px-6 pt-5 pb-4 sm:px-8 sm:pt-8 lg:h-full lg:min-h-[600px] lg:px-10 lg:pt-10 lg:pb-8 muybajo:lg:min-h-[548px] muybajo:lg:pt-8 muybajo:lg:pb-6">
                   <div key={paso} className="paso flex flex-1 flex-col" style={vars({ '--paso-desde': `${sentido * 8}px` })}>
-                    {!usuarios ? (
-                      <div className="space-y-3">
-                        <Esqueleto className="h-8 w-44" />
-                        <Esqueleto className="h-16" />
-                        <Esqueleto className="h-16" />
-                      </div>
-                    ) : usuarios.length === 0 ? (
-                      <PrimerUso />
-                    ) : activos.length === 0 ? (
-                      <SinUsuarios />
-                    ) : usuario ? (
-                      <PedirPin usuario={usuario} onVolver={activos.length > 1 ? volver : undefined} />
-                    ) : (
-                      <ElegirUsuario usuarios={activos} onElegir={elegir} />
-                    )}
+                    {children}
                   </div>
                 </div>
               </div>
@@ -263,7 +302,7 @@ function ElegirUsuario({ usuarios, onElegir }: { usuarios: Usuario[]; onElegir: 
   const { entrarConHuella } = useSesion()
   const [error, setError] = useState<string | null>(null)
   const seguro = contextoSeguro()
-  const conHuella = seguro && usuarios.some((u) => llaveGuardada(u.id!))
+  const conHuella = seguro && usuarios.some((u) => llaveGuardada(u.id))
   return (
     <div className="flex flex-1 flex-col">
       <h2 className="angosta text-[32px] font-bold leading-tight text-gray-900">¿Quién entra?</h2>
@@ -281,7 +320,7 @@ function ElegirUsuario({ usuarios, onElegir }: { usuarios: Usuario[]; onElegir: 
                 <span className="block truncate text-[17px] font-semibold text-gray-900">{u.nombre}</span>
                 <span className="block text-[14px] text-gray-600">{NOMBRE_ROL[u.rol]}</span>
               </span>
-              {seguro && llaveGuardada(u.id!) && (
+              {seguro && llaveGuardada(u.id) && (
                 <span className="flex items-center gap-1 rounded-sm border border-anil-200 bg-anil-50 px-2 py-0.5 text-[13px] font-semibold text-anil-800" title="Tiene huella o rostro en este aparato">
                   <Fingerprint className="size-3.5" aria-hidden />
                   Huella
@@ -319,12 +358,13 @@ function SinUsuarios() {
   const [archivo, setArchivo] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
+  const [palabra, setPalabra] = useState('')
   const cargar = async () => {
-    if (!archivo) return
+    if (!archivo || palabra.trim().toUpperCase() !== PALABRA_REEMPLAZAR) return
     setCargando(true)
     setError(null)
     try {
-      await importarRespaldo(archivo)
+      await importarRespaldo(archivo, true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar el respaldo.')
       setCargando(false)
@@ -339,14 +379,18 @@ function SinUsuarios() {
         <span className="truncate">{archivo ? archivo.name : 'Elegir el archivo del respaldo (.json)'}</span>
         <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => (setArchivo(e.target.files?.[0] ?? null), setError(null))} />
       </label>
-      {archivo && <p className="text-[14px] text-gray-600">Esto reemplaza todos los datos de este aparato con los del respaldo.</p>}
+      {archivo && (
+        <Campo etiqueta={`Esto reemplaza los datos de TODOS los aparatos del grupo. Escriba ${PALABRA_REEMPLAZAR} para continuar`}>
+          <Entrada value={palabra} onChange={(e) => setPalabra(e.target.value)} autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+        </Campo>
+      )}
       {error && (
         <p className="flex items-center gap-2 text-[15px] text-grana-700" role="alert">
           <span className="size-2 shrink-0 rotate-45 bg-grana-700" aria-hidden />
           {error}
         </p>
       )}
-      <Boton grande className="w-full" disabled={!archivo} cargando={cargando} onClick={cargar}>
+      <Boton grande className="w-full" disabled={!archivo || palabra.trim().toUpperCase() !== PALABRA_REEMPLAZAR} cargando={cargando} onClick={cargar}>
         Cargar respaldo
       </Boton>
     </div>
@@ -361,8 +405,8 @@ const MS_ERROR = 320
 const MS_EXITO = 420
 
 /** El bloqueo por intentos se guarda en el aparato: recargar la página no lo quita */
-const claveBloqueo = (id: number) => `acceso-bloqueo-${id}`
-function leerBloqueo(id: number): number {
+const claveBloqueo = (id: Id) => `acceso-bloqueo-${id}`
+function leerBloqueo(id: Id): number {
   try {
     const hasta = Number(localStorage.getItem(claveBloqueo(id)) ?? 0)
     return Math.max(0, Math.ceil((hasta - Date.now()) / 1000))
@@ -370,7 +414,7 @@ function leerBloqueo(id: number): number {
     return 0
   }
 }
-function guardarBloqueo(id: number, segundos: number) {
+function guardarBloqueo(id: Id, segundos: number) {
   try {
     if (segundos > 0) localStorage.setItem(claveBloqueo(id), String(Date.now() + segundos * 1000))
     else localStorage.removeItem(claveBloqueo(id))
@@ -387,18 +431,18 @@ function PedirPin({ usuario, onVolver }: { usuario: Usuario; onVolver?: () => vo
   const [estado, setEstado] = useState<EstadoPin>('escribiendo')
   const [error, setError] = useState<string | null>(null)
   const [fallos, setFallos] = useState(0)
-  const [bloqueo, setBloqueo] = useState(() => leerBloqueo(usuario.id!)) // segundos que faltan
+  const [bloqueo, setBloqueo] = useState(() => leerBloqueo(usuario.id)) // segundos que faltan
   const [pulsada, setPulsada] = useState<string | null>(null) // tecla física que se acaba de tocar
   const seguro = contextoSeguro()
-  const conHuella = seguro && !!llaveGuardada(usuario.id!)
+  const conHuella = seguro && !!llaveGuardada(usuario.id)
   const listo = bloqueo <= 0 && estado === 'escribiendo'
 
   useEffect(() => {
     if (bloqueo <= 0) {
-      guardarBloqueo(usuario.id!, 0)
+      guardarBloqueo(usuario.id, 0)
       return
     }
-    const t = setTimeout(() => setBloqueo(leerBloqueo(usuario.id!)), 1000)
+    const t = setTimeout(() => setBloqueo(leerBloqueo(usuario.id)), 1000)
     return () => clearTimeout(t)
   }, [bloqueo, usuario.id])
 
@@ -421,7 +465,7 @@ function PedirPin({ usuario, onVolver }: { usuario: Usuario; onVolver?: () => vo
       sinMovimiento() ? 0 : MS_ERROR,
     )
     if (n >= INTENTOS) {
-      guardarBloqueo(usuario.id!, ESPERA_S)
+      guardarBloqueo(usuario.id, ESPERA_S)
       setBloqueo(ESPERA_S)
       setFallos(0)
       setError(`Demasiados intentos. Espere ${ESPERA_S} segundos.`)

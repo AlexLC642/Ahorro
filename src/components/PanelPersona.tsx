@@ -3,8 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { useAdmin } from '../lib/contexto'
 import { validarMonto } from '../lib/validar'
-import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta, selloCobro } from '../db'
-import { fechaCorta, fechaLarga, fechaMedia, horaMas1, hoyISO, q, redondear, sumar } from '../lib/formato'
+import { anotar, db, NOMBRE_MULTA, type Ajustes, type Asistencia, type Id, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Sesion, type TipoMulta, selloCobro } from '../db'
+import { fechaCorta, fechaLarga, fechaMedia, horaMas1, hoyISO, porRegistro, q, redondear, sumar } from '../lib/formato'
 import { useReloj } from '../lib/hooks'
 import { estadoPrestamo, nombreCaja, ordinal } from '../lib/prestamos'
 import { Aviso, Boton, BotonIcono, Casilla, Dato, EntradaQ, Insignia, Tarjeta } from './ui'
@@ -19,7 +19,7 @@ const diaLargo = (f: string) => {
   const t = fechaLarga(f).replace(/ de \d{4}$/, '')
   return t.charAt(0).toLowerCase() + t.slice(1)
 }
-const esAuto = (m: Multa, sesionId: number) => m.sesionId === sesionId && AUTO.includes(m.tipo)
+const esAuto = (m: Multa, sesionId: Id) => m.sesionId === sesionId && AUTO.includes(m.tipo)
 
 interface Props {
   persona: Persona
@@ -32,15 +32,17 @@ export default function PanelPersona(props: Props) {
   const { persona, sesion } = props
   const datos = useLiveQuery(async () => {
     const libreta = persona.libreta
-    const [existente, multas, prestamos, pagos, asistencias, sesiones] = await Promise.all([
-      db.asistencias.where('[sesionId+libreta]').equals([sesion.id!, libreta]).first(),
+    const [existentes, multas, prestamos, pagos, asistencias, sesiones] = await Promise.all([
+      db.asistencias.where('[sesionId+libreta]').equals([sesion.id, libreta]).toArray(),
       db.multas.where({ libreta }).toArray(),
       db.prestamos.where({ libreta }).toArray(),
       db.pagos.where({ libreta }).toArray(),
       db.asistencias.where({ libreta }).toArray(),
       db.sesiones.toArray(),
     ])
-    return { existente, multas, prestamos, pagos, asistencias, sesiones }
+    // Si por error hay más de un registro (cobro duplicado), se usa el primero que se hizo
+    const existente = [...existentes].sort(porRegistro)[0]
+    return { existente, registros: existentes.length, multas, prestamos, pagos, asistencias, sesiones }
   }, [persona.libreta, sesion.id])
 
   if (!datos) return <Tarjeta>Cargando…</Tarjeta>
@@ -53,14 +55,15 @@ function Formulario({
   ajustes,
   onListo,
   existente,
+  registros,
   multas,
   prestamos,
   pagos,
   asistencias,
   sesiones,
-}: Props & { existente?: Asistencia; multas: Multa[]; prestamos: Prestamo[]; pagos: PagoPrestamo[]; asistencias: Asistencia[]; sesiones: Sesion[] }) {
+}: Props & { existente?: Asistencia; registros: number; multas: Multa[]; prestamos: Prestamo[]; pagos: PagoPrestamo[]; asistencias: Asistencia[]; sesiones: Sesion[] }) {
   const { esAdmin } = useAdmin()
-  const sid = sesion.id!
+  const sid = sesion.id
   const esHoy = sesion.fecha === hoyISO()
   // Hora de llegada: se pone sola con el reloj (y avanza mientras el cobro está abierto) hasta que se cambie a mano.
   // Al guardar queda la hora de ese momento. De ella sale si llegó tarde (desde el minuto siguiente a la hora límite).
@@ -81,11 +84,11 @@ function Formulario({
 
   const activos = prestamos.filter((p) => p.estado === 'activo').sort((a, b) => a.fecha.localeCompare(b.fecha))
   const numeroDe = (p: Prestamo) =>
-    prestamos.filter((x) => x.caja === p.caja).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.id ?? 0) - (b.id ?? 0)).findIndex((x) => x.id === p.id) + 1
+    prestamos.filter((x) => x.caja === p.caja).sort((a, b) => a.fecha.localeCompare(b.fecha) || porRegistro(a, b)).findIndex((x) => x.id === p.id) + 1
 
   const anteriores = asistencias.filter((a) => a.sesionId !== sid)
   const totalAhorrado = sumar(anteriores, (a) => a.ahorro)
-  const ultimoAhorro = [...anteriores].sort((a, b) => (b.id ?? 0) - (a.id ?? 0)).find((a) => a.ahorro > 0)?.ahorro
+  const ultimoAhorro = [...anteriores].sort((a, b) => porRegistro(b, a)).find((a) => a.ahorro > 0)?.ahorro
 
   // ---- Estado del formulario ----
   // `ahorro` es solo el de hoy; lo atrasado se guarda aparte (y se suma al guardar)
@@ -106,23 +109,23 @@ function Formulario({
     existente ? multasHoyAuto.filter((m) => m.tipo !== 'no_asistio' && m.tipo !== 'semanal').every((m) => m.pagada) : true,
   )
   // Nada viene marcado: lo atrasado solo se cobra si se decide
-  const [cobrarPend, setCobrarPend] = useState<Set<number>>(new Set())
+  const [cobrarPend, setCobrarPend] = useState<Set<Id>>(new Set())
   const [verOtras, setVerOtras] = useState(tiene('sin_libreta') || tiene('perdida_libreta') || tiene('no_ahorro'))
   // Ahorro atrasado por semana que faltó: sin entrada = no se paga; '' = marcado pero sin monto
-  const [atras, setAtras] = useState<Record<number, number | ''>>(() => {
-    const r: Record<number, number | ''> = {}
+  const [atras, setAtras] = useState<Record<Id, number | ''>>(() => {
+    const r: Record<Id, number | ''> = {}
     const de = existente?.ahorroAtrasadoDe ?? []
     for (const id of de) r[id] = redondear((existente?.ahorroAtrasado ?? 0) / de.length)
     return r
   })
-  const [pagoP, setPagoP] = useState<Record<number, { interes: number | ''; abono: number | '' }>>(() => {
-    const r: Record<number, { interes: number | ''; abono: number | '' }> = {}
+  const [pagoP, setPagoP] = useState<Record<Id, { interes: number | ''; abono: number | '' }>>(() => {
+    const r: Record<Id, { interes: number | ''; abono: number | '' }> = {}
     for (const p of activos) {
       const est = estadoPrestamo(p, pagos, sesion.fecha)
       const yaPagoHoy = pagos.some((x) => x.prestamoId === p.id && x.sesionId === sid && x.interes > 0)
       // Le toca pagar si su reunión de pago es esta (o ya pasó)
       const toca = !yaPagoHoy && est.proximaReunion <= sesion.fecha
-      r[p.id!] = { interes: toca ? est.interesSugerido : '', abono: '' }
+      r[p.id] = { interes: toca ? est.interesSugerido : '', abono: '' }
     }
     return r
   })
@@ -136,14 +139,14 @@ function Formulario({
   // ---- Semanas que faltó (multas "semanal" / "no asistió" sin pagar) ----
   const esFalta = (m: Multa) => m.sesionId !== sid && (m.tipo === 'no_asistio' || m.tipo === 'semanal')
   const sesionConAsistencia = new Set(asistencias.map((a) => a.sesionId))
-  const yaPuestoAlDia = new Map<number, string>() // semana -> fecha en que se puso al día (otra llegada)
+  const yaPuestoAlDia = new Map<Id, string>() // semana -> fecha en que se puso al día (otra llegada)
   for (const a of asistencias) {
     if (a.sesionId === sid) continue
     const f = sesiones.find((x) => x.id === a.sesionId)?.fecha ?? ''
     for (const id of a.ahorroAtrasadoDe ?? []) yaPuestoAlDia.set(id, f)
   }
-  const idsFalta = new Set<number>([...pendientes.filter(esFalta).map((m) => m.sesionId), ...(existente?.ahorroAtrasadoDe ?? [])])
-  const fechaSesion = (id: number) => sesiones.find((x) => x.id === id)?.fecha ?? ''
+  const idsFalta = new Set<Id>([...pendientes.filter(esFalta).map((m) => m.sesionId), ...(existente?.ahorroAtrasadoDe ?? [])])
+  const fechaSesion = (id: Id) => sesiones.find((x) => x.id === id)?.fecha ?? ''
   const faltas = [...idsFalta]
     .filter((id) => !sesionConAsistencia.has(id))
     .map((id) => ({
@@ -153,14 +156,14 @@ function Formulario({
       puedeAhorrar: !yaPuestoAlDia.has(id),
     }))
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
-  const idsEnFaltas = new Set(faltas.flatMap((f) => f.multas.map((m) => m.id!)))
-  const otrasPend = pendientes.filter((m) => !idsEnFaltas.has(m.id!))
+  const idsEnFaltas = new Set(faltas.flatMap((f) => f.multas.map((m) => m.id)))
+  const otrasPend = pendientes.filter((m) => !idsEnFaltas.has(m.id))
   const nPendItems = faltas.length + otrasPend.length
   const alternarMultas = (ms: Multa[], v: boolean) => {
     const s = new Set(cobrarPend)
     for (const m of ms) {
-      if (v) s.add(m.id!)
-      else s.delete(m.id!)
+      if (v) s.add(m.id)
+      else s.delete(m.id)
     }
     setCobrarPend(s)
   }
@@ -176,7 +179,7 @@ function Formulario({
   if (perdida) multasNuevas.push({ tipo: 'perdida_libreta', monto: ajustes.multas.perdida_libreta })
   if (ahorroN === 0 && multaNoAhorro) multasNuevas.push({ tipo: 'no_ahorro', monto: ajustes.multas.no_ahorro })
   const totalMultasHoy = sumar(multasNuevas, (m) => m.monto)
-  const totalPend = sumar(pendientes.filter((m) => cobrarPend.has(m.id!)), (m) => m.monto)
+  const totalPend = sumar(pendientes.filter((m) => cobrarPend.has(m.id)), (m) => m.monto)
   const totalPrest = sumar(Object.values(pagoP), (v) => (Number(v.interes) || 0) + (Number(v.abono) || 0))
   // La multa semanal la pagan todos los que llegan: no se puede quitar
   const montoCaja = ajustes.cuotaCajaChica
@@ -211,7 +214,7 @@ function Formulario({
     }
     for (const p of activos) {
       const est = estadoPrestamo(p, pagos, sesion.fecha)
-      const v = pagoP[p.id!] ?? { interes: '', abono: '' }
+      const v = pagoP[p.id] ?? { interes: '', abono: '' }
       const errI = validarMonto(v.interes, 'el interés', { max: Math.max(est.interesMes * 3, 1) })
       if (errI) return fallar(`${errI} (el interés del mes es ${q(est.interesMes)})`)
       const errA = validarMonto(v.abono, 'el abono')
@@ -230,7 +233,7 @@ function Formulario({
     setGuardando(true)
     try {
       await db.transaction('rw', [db.asistencias, db.multas, db.pagos, db.prestamos], async () => {
-        const base: Asistencia = {
+        const base: Omit<Asistencia, 'id'> = {
           sesionId: sid,
           libreta: persona.libreta,
           hora,
@@ -251,7 +254,7 @@ function Formulario({
         } else await db.asistencias.add(base)
 
         // Multas del día: se borran y se vuelven a crear (incluye quitar "No asistió" si ya llegó)
-        await db.multas.bulkDelete(multasHoyAuto.map((m) => m.id!))
+        await db.multas.bulkDelete(multasHoyAuto.map((m) => m.id))
         await db.multas.bulkAdd(
           multasNuevas.map((m) => ({
             libreta: persona.libreta,
@@ -266,19 +269,19 @@ function Formulario({
 
         // Multas pendientes que paga hoy
         for (const m of pendientes) {
-          if (cobrarPend.has(m.id!)) await db.multas.update(m.id!, { pagada: true, sesionPagoId: sid, fechaPago: sesion.fecha, ...selloCobro() })
+          if (cobrarPend.has(m.id)) await db.multas.update(m.id, { pagada: true, sesionPagoId: sid, fechaPago: sesion.fecha, ...selloCobro() })
         }
 
         // Pagos de préstamos
         for (const p of activos) {
-          const v = pagoP[p.id!]
+          const v = pagoP[p.id]
           const interes = Number(v?.interes) || 0
           const abono = Number(v?.abono) || 0
           if (!interes && !abono) continue
           const est = estadoPrestamo(p, pagos, sesion.fecha)
           const saldoDespues = redondear(est.saldo - abono)
           await db.pagos.add({
-            prestamoId: p.id!,
+            prestamoId: p.id,
             libreta: persona.libreta,
             fecha: sesion.fecha,
             sesionId: sid,
@@ -287,7 +290,7 @@ function Formulario({
             saldoDespues,
             interesDoble: est.atrasado && interes >= est.interesSugerido && est.interesSugerido > est.interesMes,
           })
-          if (saldoDespues <= 0) await db.prestamos.update(p.id!, { estado: 'pagado' })
+          if (saldoDespues <= 0) await db.prestamos.update(p.id, { estado: 'pagado' })
         }
       })
 
@@ -299,7 +302,7 @@ function Formulario({
         multasNuevas.length && `multas de hoy ${q(totalMultasHoy)}${pagarHoy ? '' : ' (pendientes)'}`,
         totalPend && `multas atrasadas ${q(totalPend)}`,
         ...activos.flatMap((p) => {
-          const v = pagoP[p.id!]
+          const v = pagoP[p.id]
           const i = Number(v?.interes) || 0
           const a = Number(v?.abono) || 0
           return i || a ? [`${nombreCaja(p.caja)}: interés ${q(i)}, abono ${q(a)}`] : []
@@ -310,7 +313,7 @@ function Formulario({
         libreta: persona.libreta,
         monto: total,
       })
-      if (pagoP && activos.some((p) => (Number(pagoP[p.id!]?.abono) || 0) >= estadoPrestamo(p, pagos, sesion.fecha).saldo - 0.001 && (Number(pagoP[p.id!]?.abono) || 0) > 0))
+      if (pagoP && activos.some((p) => (Number(pagoP[p.id]?.abono) || 0) >= estadoPrestamo(p, pagos, sesion.fecha).saldo - 0.001 && (Number(pagoP[p.id]?.abono) || 0) > 0))
         await anotar('prestamo', `${persona.nombre} terminó de pagar un préstamo`, { libreta: persona.libreta })
 
       onListo(`${persona.nombre} · recibido ${q(total)}`)
@@ -398,7 +401,17 @@ function Formulario({
         </div>
       </Tarjeta>
 
-      {existente && <Aviso tipo="info">Ya se registró hoy{existente.hora ? ` a las ${existente.hora}` : ''}. Puede corregir los datos y guardar de nuevo.</Aviso>}
+      {existente && (
+        <Aviso tipo="info">
+          Ya registrada{existente.registradoPor ? ` por ${existente.registradoPor}` : ''}
+          {existente.hora ? ` a las ${existente.hora}` : ''} · ahorro {q(existente.ahorro)}. Puede corregir los datos y guardar de nuevo.
+        </Aviso>
+      )}
+      {registros > 1 && (
+        <Aviso tipo="alerta">
+          Esta libreta se registró {registros} veces; {esAdmin ? 'revíselo en Inicio, en “Revisar”' : 'el administrador lo revisará'}.
+        </Aviso>
+      )}
       {fueraDeHorario && (
         <Aviso tipo={esAdmin ? 'alerta' : 'error'}>
           <b>El cobro terminó a las {ajustes.horaCierre}.</b> Ya no se admiten más ahorrantes.
@@ -413,7 +426,7 @@ function Formulario({
           <div className="space-y-3">
             {faltas.map((f) => {
               const montoF = sumar(f.multas, (m) => m.monto)
-              const marcadasF = f.multas.length > 0 && f.multas.every((m) => cobrarPend.has(m.id!))
+              const marcadasF = f.multas.length > 0 && f.multas.every((m) => cobrarPend.has(m.id))
               const conAhorro = f.sesionId in atras
               return (
                 <div key={f.sesionId} className="rounded-md border border-gray-200 bg-gray-50/60 p-3">
@@ -473,7 +486,7 @@ function Formulario({
               <div className="space-y-2">
                 {faltas.length > 0 && <p className="text-[14px] font-medium text-gray-700">Otras multas pendientes</p>}
                 {otrasPend.map((m) => (
-                  <Casilla key={m.id} marcado={cobrarPend.has(m.id!)} onCambio={(v) => alternarMultas([m], v)} detalle={q(m.monto)}>
+                  <Casilla key={m.id} marcado={cobrarPend.has(m.id)} onCambio={(v) => alternarMultas([m], v)} detalle={q(m.monto)}>
                     {m.descripcion}
                   </Casilla>
                 ))}
@@ -498,8 +511,8 @@ function Formulario({
       {/* Préstamos */}
       {activos.map((p) => {
         const est = estadoPrestamo(p, pagos, sesion.fecha)
-        const v = pagoP[p.id!] ?? { interes: '', abono: '' }
-        const set = (k: 'interes' | 'abono', val: number | '') => setPagoP({ ...pagoP, [p.id!]: { ...v, [k]: val } })
+        const v = pagoP[p.id] ?? { interes: '', abono: '' }
+        const set = (k: 'interes' | 'abono', val: number | '') => setPagoP({ ...pagoP, [p.id]: { ...v, [k]: val } })
         const hoyPagos = pagos.filter((x) => x.prestamoId === p.id && x.sesionId === sid)
         return (
           <Tarjeta
@@ -669,7 +682,7 @@ function Formulario({
                 ...(['grande', 'chica'] as const).map((c) => {
                   const v = sumar(
                     activos.filter((p) => p.caja === c),
-                    (p) => (Number(pagoP[p.id!]?.interes) || 0) + (Number(pagoP[p.id!]?.abono) || 0),
+                    (p) => (Number(pagoP[p.id]?.interes) || 0) + (Number(pagoP[p.id]?.abono) || 0),
                   )
                   return v > 0 && `${NOMBRE_CAJA[c]} ${q(v)}`
                 }),

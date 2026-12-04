@@ -1,3 +1,5 @@
+import type { Id } from '../db'
+
 /**
  * Entrar con huella, rostro (Face ID) o el bloqueo del celular, usando WebAuthn (las "llaves de acceso").
  * Es el mismo mecanismo que usan las apps nativas; funciona sin internet porque la verificación
@@ -7,7 +9,7 @@
  * y no en la base de datos (que viaja en los respaldos a otros aparatos). Cada usuario tiene la suya.
  */
 
-const clave = (usuarioId: number) => `llave-biometria-${usuarioId}`
+const clave = (usuarioId: Id) => `llave-biometria-${usuarioId}`
 
 const aBase64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
 const deBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
@@ -21,7 +23,7 @@ export async function biometriaDisponible(): Promise<boolean> {
   }
 }
 
-export function llaveGuardada(usuarioId: number): string | null {
+export function llaveGuardada(usuarioId: Id): string | null {
   try {
     return localStorage.getItem(clave(usuarioId))
   } catch {
@@ -29,7 +31,7 @@ export function llaveGuardada(usuarioId: number): string | null {
   }
 }
 
-export function olvidarBiometria(usuarioId: number) {
+export function olvidarBiometria(usuarioId: Id) {
   try {
     localStorage.removeItem(clave(usuarioId))
   } catch {
@@ -38,7 +40,7 @@ export function olvidarBiometria(usuarioId: number) {
 }
 
 /** Pide la huella/rostro una vez para crear la llave en este aparato. */
-export async function activarBiometria(nombreGrupo: string, usuarioId: number, nombreUsuario: string): Promise<void> {
+export async function activarBiometria(nombreGrupo: string, usuarioId: Id, nombreUsuario: string): Promise<void> {
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge: azar(32),
@@ -58,7 +60,7 @@ export async function activarBiometria(nombreGrupo: string, usuarioId: number, n
 }
 
 /** Pide la huella/rostro. Devuelve true si la persona se verificó. */
-export async function verificarBiometria(usuarioId: number): Promise<boolean> {
+export async function verificarBiometria(usuarioId: Id): Promise<boolean> {
   const id = llaveGuardada(usuarioId)
   if (!id) return false
   try {
@@ -85,8 +87,8 @@ export function contextoSeguro(): boolean {
  * Entrar sin elegir nombre: el celular pide la huella o el rostro y responde con la llave
  * que se usó; así se sabe quién es. Devuelve el id del usuario o null.
  */
-export async function identificarConBiometria(usuarioIds: number[]): Promise<number | null> {
-  const pares = usuarioIds.map((id) => [id, llaveGuardada(id)] as const).filter((p): p is readonly [number, string] => !!p[1])
+export async function identificarConBiometria(usuarioIds: Id[]): Promise<Id | null> {
+  const pares = usuarioIds.map((id) => [id, llaveGuardada(id)] as const).filter((p): p is readonly [Id, string] => !!p[1])
   if (!pares.length) return null
   try {
     const r = (await navigator.credentials.get({

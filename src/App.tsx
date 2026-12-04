@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useOcupado } from './lib/carga'
-import { BarChart3, CalendarDays, ChevronsUpDown, Download, HandCoins, Landmark, LayoutGrid, ScanLine, Settings, Share, Users, WifiOff, X, type LucideIcon } from 'lucide-react'
+import { BarChart3, CalendarDays, ChevronsUpDown, Download, HandCoins, Landmark, LayoutGrid, ScanLine, Settings, Share, Users, X, type LucideIcon } from 'lucide-react'
 import { NOMBRE_ROL, type Usuario } from './db'
 import { useAjustes, useSesion } from './lib/contexto'
-import { useEnLinea } from './lib/hooks'
 import { generarCalendario } from './lib/sesiones'
+import { migrarBaseVieja } from './lib/migracion'
+import { reconciliar } from './lib/reconciliar'
 import { fijarReuniones } from './lib/prestamos'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
@@ -15,6 +16,7 @@ import { seccionDe } from './lib/seccion'
 import { Avatar, BarraCarga, Boton, BotonIcono, EsqueletoPagina, Modal } from './components/ui'
 import Cuenta from './components/Cuenta'
 import OfrecerHuella from './components/OfrecerHuella'
+import IndicadorNube, { PreguntasNube } from './components/IndicadorNube'
 import Acceso from './pages/Acceso'
 import Inicio from './pages/Inicio'
 import Asistencia from './pages/Asistencia'
@@ -59,6 +61,46 @@ function Marca({ nombre }: { nombre: string }) {
 
 export default function App() {
   const { usuario } = useSesion()
+  // Ya con la primera sincronización hecha (la puerta de la nube), los datos de la versión anterior se pasan
+  // al formato nuevo si hace falta: así no se ofrece "crear administrador" mientras eso ocurre
+  const [datos, setDatos] = useState<'preparando' | 'listo' | 'error'>('preparando')
+  const [intento, setIntento] = useState(0)
+  const [lento, setLento] = useState(false)
+  useEffect(() => {
+    let vivo = true
+    const t = window.setTimeout(() => setLento(true), 400)
+    migrarBaseVieja().then(
+      () => vivo && setDatos('listo'),
+      (e) => {
+        console.error(e)
+        if (vivo) setDatos('error')
+      },
+    )
+    return () => {
+      vivo = false
+      window.clearTimeout(t)
+    }
+  }, [intento])
+  if (datos !== 'listo')
+    return (
+      <div className="grid min-h-dvh place-items-center bg-anil-900 px-6 text-center text-white">
+        {datos === 'error' ? (
+          <div className="max-w-sm space-y-4">
+            <p className="text-[15px] text-anil-100">No se pudieron pasar los datos al formato nuevo. Sus datos anteriores siguen guardados en este aparato.</p>
+            <Boton
+              onClick={() => {
+                setDatos('preparando')
+                setIntento((i) => i + 1)
+              }}
+            >
+              Intentar de nuevo
+            </Boton>
+          </div>
+        ) : (
+          lento && <p className="text-[15px] text-anil-100">Preparando datos…</p>
+        )}
+      </div>
+    )
   // Mientras se averigua si hay alguien adentro, pantalla en blanco (es un instante)
   if (usuario === undefined) return <div className="min-h-dvh bg-anil-900" />
   if (usuario === null) return <Acceso />
@@ -68,13 +110,26 @@ export default function App() {
 function Aplicacion({ usuario }: { usuario: Usuario }) {
   const ajustes = useAjustes()
   const { esAdmin } = useSesion()
-  const enLinea = useEnLinea()
   const ubicacion = useLocation()
   const [cuenta, setCuenta] = useState(false)
 
   useEffect(() => {
     generarCalendario()
   }, [])
+
+  // Corrección automática: al entrar y cada vez que cambian llegadas o multas (con un pequeño retraso, para que
+  // termine de guardarse lo que se esté haciendo). Quita multas de falta que ya no corresponden o que están repetidas.
+  const huella = useLiveQuery(async () => {
+    const multas = await db.multas.toArray()
+    return `${await db.asistencias.count()}|${multas.length}|${multas.filter((m) => m.pagada).length}`
+  })
+  useEffect(() => {
+    if (huella === undefined) return
+    const t = window.setTimeout(() => {
+      reconciliar().catch((e) => console.error('No se pudo reconciliar', e))
+    }, 1500)
+    return () => window.clearTimeout(t)
+  }, [huella])
 
   // Las fechas de reunión definen en qué viernes toca pagar cada préstamo
   const reuniones = useLiveQuery(() => db.sesiones.toArray())
@@ -123,11 +178,7 @@ function Aplicacion({ usuario }: { usuario: Usuario }) {
           ))}
         </nav>
         <div className="space-y-2">
-          {!enLinea && (
-            <div className="mx-1 flex items-center gap-2 rounded-md bg-white/10 px-3 py-2 text-[13px] text-anil-100">
-              <WifiOff className="size-3.5" /> Sin internet · todo se guarda igual
-            </div>
-          )}
+          <IndicadorNube />
           <button
             onClick={() => setCuenta(true)}
             className="flex w-full items-center gap-3 rounded-md bg-white/[0.07] px-2.5 py-2 text-left hover:bg-white/[0.12] cursor-pointer"
@@ -149,7 +200,7 @@ function Aplicacion({ usuario }: { usuario: Usuario }) {
             <div className="flex-1 min-w-0">
               <Marca nombre={ajustes.nombreGrupo} />
             </div>
-            {!enLinea && <WifiOff className="size-4 text-anil-200" aria-label="Sin internet" />}
+            <IndicadorNube compacto />
             <button onClick={() => setCuenta(true)} className="rounded-md cursor-pointer" aria-label={`Mi cuenta: ${usuario.nombre}`}>
               <Avatar texto={iniciales(usuario.nombre)} rol={usuario.rol} className="size-8 text-[13px]" />
             </button>
@@ -215,6 +266,7 @@ function Aplicacion({ usuario }: { usuario: Usuario }) {
       <BarraGlobal />
       <Cuenta abierto={cuenta} onCerrar={() => setCuenta(false)} usuario={usuario} />
       <OfrecerHuella usuario={usuario} />
+      <PreguntasNube />
     </div>
   )
 }

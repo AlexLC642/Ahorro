@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDownLeft, ArrowUpRight, Minus, Trash2, Wallet } from 'lucide-react'
-import { anotar, db, type Ajustes } from '../db'
+import { anotar, db, idPersona, type Ajustes } from '../db'
 import { useAdmin } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
 import { fechaCorta, fechaLarga, fechaMedia, hoyISO, q, redondear } from '../lib/formato'
@@ -353,7 +353,7 @@ export default function VistaCaja({ d, ajustes }: { d: Datos; ajustes: Ajustes }
                     onClick={async () => {
                       if (!confirm(`¿Borrar la salida “${s.motivo}” de ${q(s.monto)} del ${fechaCorta(s.fecha)}? El dinero volverá a contarse como disponible en caja. No se puede deshacer.`)) return
                       try {
-                        await db.salidas.delete(s.id!)
+                        await db.salidas.delete(s.id)
                         await anotar('borrado', `Borró la salida de dinero “${s.motivo}” de ${q(s.monto)} (${fechaCorta(s.fecha)})`, { libreta: s.libreta, monto: s.monto })
                         mostrar('Salida borrada')
                       } catch (err) {
@@ -394,7 +394,7 @@ function FormSalida({ disponibleEn, onListo }: { disponibleEn: (f: string) => nu
   const [guardando, setGuardando] = useState(false)
   const disponible = disponibleEn(fecha)
   const m = Number(monto) || 0
-  const persona = useLiveQuery(async () => (libreta ? ((await db.personas.get(Number(libreta))) ?? null) : null), [libreta])
+  const persona = useLiveQuery(async () => (libreta ? ((await db.personas.get(idPersona(Number(libreta)))) ?? null) : null), [libreta])
 
   return (
     <form

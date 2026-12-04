@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { anotar, db, multaSemanal, NOMBRE_MULTA, type TipoMulta, selloCobro } from '../db'
+import { anotar, db, idPersona, multaSemanal, NOMBRE_MULTA, type Id, type TipoMulta, selloCobro } from '../db'
 import { validarFecha, validarMonto } from '../lib/validar'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useToast } from '../lib/hooks'
-import { fechaCorta, hoyISO, normalizar, q, redondear, sumar } from '../lib/formato'
+import { fechaCorta, hoyISO, normalizar, porRegistro, q, redondear, sumar } from '../lib/formato'
 import { ordenarSesiones } from '../lib/sesiones'
 import { calcularCierre } from '../lib/cierre'
 import { descargarPDF } from '../lib/pdf'
@@ -48,7 +48,7 @@ export default function Libreta() {
 
   const d = useLiveQuery(async () => {
     const [persona, sesiones, asistencias, multas, prestamos, pagos, recomendados] = await Promise.all([
-      db.personas.get(libreta),
+      db.personas.get(idPersona(libreta)),
       db.sesiones.toArray(),
       db.asistencias.where({ libreta }).toArray(),
       db.multas.where({ libreta }).toArray(),
@@ -56,7 +56,7 @@ export default function Libreta() {
       db.pagos.where({ libreta }).toArray(),
       db.personas.filter((p) => p.recomendadoPor === libreta).toArray(),
     ])
-    const recomendo = persona?.recomendadoPor ? await db.personas.get(persona.recomendadoPor) : undefined
+    const recomendo = persona?.recomendadoPor ? await db.personas.get(idPersona(persona.recomendadoPor)) : undefined
     // Para el cierre hace falta todo el grupo (el reparto de caja chica es entre todos)
     const [tPersonas, tAsistencias, tMultas, tPrestamos, tPagos] = await Promise.all([
       db.personas.toArray(),
@@ -87,7 +87,7 @@ export default function Libreta() {
   const sesiones = ordenarSesiones(d.sesiones).filter((s) => s.estado !== 'cancelada')
 
   // Semanas que faltó y luego se pusieron al día: semana -> en qué reunión y cuánto
-  const alDia = new Map<number, { fecha: string; monto: number }>()
+  const alDia = new Map<Id, { fecha: string; monto: number }>()
   for (const a of asistencias) {
     const de = a.ahorroAtrasadoDe ?? []
     const f = d.sesiones.find((x) => x.id === a.sesionId)?.fecha ?? ''
@@ -96,7 +96,7 @@ export default function Libreta() {
 
   let acumulado = 0
   const filasAhorro = sesiones.map((s) => {
-    const a = porSesion.get(s.id!)
+    const a = porSesion.get(s.id)
     acumulado += a?.ahorro ?? 0
     return { s, a, acumulado }
   })
@@ -124,7 +124,7 @@ export default function Libreta() {
   const filasPagos = (p: (typeof prestamos)[number]) =>
     pagos
       .filter((x) => x.prestamoId === p.id)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.id ?? 0) - (b.id ?? 0))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || porRegistro(a, b))
       .map((x) => [fechaCorta(x.fecha), x.interes, x.abono, x.saldoDespues, [x.interesDoble && 'doble', x.interesACajaChica && 'a caja chica'].filter(Boolean).join(', ')])
 
   const pdfLibreta = () =>
@@ -270,12 +270,12 @@ export default function Libreta() {
                     )
                       return
                     await ejecutar('retiro', 'retirar a la persona', async () => {
-                      await db.personas.update(persona.libreta, { activo: false, fechaRetiro: hoy })
+                      await db.personas.update(persona.id, { activo: false, fechaRetiro: hoy })
                       await anotar('persona', `Retiró a ${persona.nombre}. Ahorrado ${q(totalAhorrado)}, debía ${q(deuda)}`, { libreta: persona.libreta, monto: totalAhorrado })
                     })
                   } else {
                     await ejecutar('retiro', 'reactivar a la persona', async () => {
-                      await db.personas.update(persona.libreta, { activo: true, fechaRetiro: undefined })
+                      await db.personas.update(persona.id, { activo: true, fechaRetiro: undefined })
                       await anotar('persona', `Reactivó a ${persona.nombre}`, { libreta: persona.libreta })
                     })
                   }
@@ -294,7 +294,7 @@ export default function Libreta() {
         items={[
           { etiqueta: 'Total ahorrado', valor: q(totalAhorrado) },
           { etiqueta: 'Multa semanal pagada', valor: q(totalCaja) },
-          { etiqueta: 'Asistencias', valor: `${asistencias.length} de ${sesiones.filter((s) => s.estado === 'cerrada' || porSesion.has(s.id!)).length}` },
+          { etiqueta: 'Asistencias', valor: `${asistencias.length} de ${sesiones.filter((s) => s.estado === 'cerrada' || porSesion.has(s.id)).length}` },
           {
             etiqueta: 'Multas pendientes',
             valor: q(sumar(multasPend, (m) => m.monto)),
@@ -351,9 +351,9 @@ export default function Libreta() {
                       <td className="num">
                         {a ? q(a.ahorro) : ''}
                         {a?.ahorroAtrasado ? <span className="block text-[12px] font-normal text-gray-500">incluye {q(a.ahorroAtrasado)} atrasado</span> : null}
-                        {!a && alDia.get(s.id!) && (
+                        {!a && alDia.get(s.id) && (
                           <span className="block text-[12px] font-normal text-gray-600">
-                            Faltó · se puso al día el {fechaCorta(alDia.get(s.id!)!.fecha)} ({q(alDia.get(s.id!)!.monto)})
+                            Faltó · se puso al día el {fechaCorta(alDia.get(s.id)!.fecha)} ({q(alDia.get(s.id)!.monto)})
                           </span>
                         )}
                       </td>
@@ -428,7 +428,7 @@ export default function Libreta() {
             <table className="tabla">
               <tbody>
                 {[...multas]
-                  .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))
+                  .sort((a, b) => porRegistro(b, a))
                   .map((m) => (
                     <tr key={m.id}>
                       <td>{m.descripcion}</td>
@@ -445,7 +445,7 @@ export default function Libreta() {
                                 if (!confirm(`¿Cobrar hoy la multa “${m.descripcion}” de ${q(m.monto)}?`)) return
                                 await ejecutar(`cobrar-${m.id}`, 'cobrar la multa', async () => {
                                   const s = await db.sesiones.where({ fecha: hoy }).first()
-                                  await db.multas.update(m.id!, { pagada: true, fechaPago: hoy, sesionPagoId: s?.id, ...selloCobro() })
+                                  await db.multas.update(m.id, { pagada: true, fechaPago: hoy, sesionPagoId: s?.id, ...selloCobro() })
                                   await anotar('multa', `${persona.nombre} pagó la multa “${m.descripcion}”`, { libreta: persona.libreta, monto: m.monto })
                                 })
                               }}
@@ -460,7 +460,7 @@ export default function Libreta() {
                             onClick={async () => {
                               if (!confirm(`¿Quitar la multa “${m.descripcion}” de ${q(m.monto)}?${m.pagada ? ' Ya estaba pagada: el dinero saldrá de los reportes.' : ''}`)) return
                               await ejecutar(`quitar-${m.id}`, 'quitar la multa', async () => {
-                                await db.multas.delete(m.id!)
+                                await db.multas.delete(m.id)
                                 await anotar('borrado', `Quitó a ${persona.nombre} la multa “${m.descripcion}” (${m.pagada ? 'pagada' : 'pendiente'})`, {
                                   libreta: persona.libreta,
                                   monto: m.monto,
@@ -661,7 +661,7 @@ function FormMulta({ libreta, onListo }: { libreta: number; onListo: () => void 
         const s = sesiones.find((x) => x.fecha === fecha) ?? [...sesiones].reverse().find((x) => x.fecha <= fecha) ?? sesiones[0]
         await db.multas.add({
           libreta,
-          sesionId: s?.id ?? 0,
+          sesionId: s?.id ?? '',
           // Las multas puestas a mano se guardan como "otra" para que el registro del día no las borre al corregirlo
           tipo: 'otra',
           descripcion: `${desc.trim() || NOMBRE_MULTA[tipo]} (${fechaCorta(fecha)})`,
@@ -669,7 +669,7 @@ function FormMulta({ libreta, onListo }: { libreta: number; onListo: () => void 
           pagada,
           ...(pagada ? { fechaPago: fecha, sesionPagoId: s?.id } : {}),
         })
-        const quien = (await db.personas.get(libreta))?.nombre ?? `libreta ${libreta}`
+        const quien = (await db.personas.get(idPersona(libreta)))?.nombre ?? `libreta ${libreta}`
         await anotar('multa', `Multa a ${quien}: ${desc.trim() || NOMBRE_MULTA[tipo]} ${q(Number(monto))} (${pagada ? 'pagada' : 'pendiente'})`, { libreta, monto: Number(monto) })
         onListo()
         } catch (e2) {

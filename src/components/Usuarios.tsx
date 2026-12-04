@@ -187,14 +187,14 @@ function FormUsuario({ usuario, todos, esYo, onListo }: { usuario?: Usuario; tod
     }
     // Nunca dejar la app sin administrador activo
     const dejaDeSerAdmin = usuario.rol === 'admin' && usuario.activo && (rol !== 'admin' || !activo)
-    if (dejaDeSerAdmin && (await adminsActivosSin(usuario.id!)) === 0) return setError('Debe quedar al menos un administrador activo.')
+    if (dejaDeSerAdmin && (await adminsActivosSin(usuario.id)) === 0) return setError('Debe quedar al menos un administrador activo.')
     if (esYo && dejaDeSerAdmin && !confirm('Se va a quitar a usted mismo como administrador y saldrá de esta sección. ¿Continuar?')) return
     const cambios: string[] = []
     const n = limpiarNombre(nombre)
     if (n !== usuario.nombre) cambios.push(`nombre: ${usuario.nombre} → ${n}`)
     if (rol !== usuario.rol) cambios.push(`rol: ${NOMBRE_ROL[usuario.rol]} → ${NOMBRE_ROL[rol]}`)
     if (activo !== usuario.activo) cambios.push(activo ? 'reactivado' : 'desactivado')
-    await db.usuarios.update(usuario.id!, { nombre: n, rol, activo })
+    await db.usuarios.update(usuario.id, { nombre: n, rol, activo })
     if (cambios.length) await anotar('usuario', `Cambió el usuario ${usuario.nombre}: ${cambios.join('; ')}`)
     onListo('Usuario guardado')
   }
@@ -262,7 +262,7 @@ function FormPin({ usuario, onListo }: { usuario: Usuario; onListo: () => void }
         if (err) return setError(err)
         setGuardando(true)
         try {
-          await cambiarPin(usuario.id!, pin)
+          await cambiarPin(usuario.id, pin)
           await anotar('usuario', `Cambió el PIN de ${usuario.nombre}`)
           onListo()
         } catch (e2) {

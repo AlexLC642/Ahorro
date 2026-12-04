@@ -5,6 +5,10 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 export const NOMBRE_DIA = DIAS
 
+/** Orden por momento de registro (y si falta, por id, que también sigue el tiempo). Más antiguo primero. */
+export const porRegistro = (a: { id: string; registradoEn?: string }, b: { id: string; registradoEn?: string }): number =>
+  (a.registradoEn ?? '').localeCompare(b.registradoEn ?? '') || a.id.localeCompare(b.id)
+
 const dos = (n: number) => String(n).padStart(2, '0')
 
 export function aISO(d: Date): FechaISO {
