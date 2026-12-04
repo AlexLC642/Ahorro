@@ -1,4 +1,4 @@
-import { anotar, db, usuarioEnSesion, type Rol, type Usuario } from '../db'
+import { anotar, db, nuevoId, usuarioEnSesion, type Id, type Rol, type Usuario } from '../db'
 import { limpiarNombre } from './formato'
 
 /**
@@ -82,7 +82,7 @@ export function validarPin(pin: string): string | null {
   return null
 }
 
-export function validarNombreUsuario(nombre: string, otros: Usuario[], idPropio?: number): string | null {
+export function validarNombreUsuario(nombre: string, otros: Usuario[], idPropio?: Id): string | null {
   const n = limpiarNombre(nombre)
   if (n.length < 2) return 'Escriba el nombre de la persona.'
   if (n.length > 40) return 'El nombre es demasiado largo.'
@@ -95,6 +95,7 @@ export function validarNombreUsuario(nombre: string, otros: Usuario[], idPropio?
 export async function crearUsuario(datos: { nombre: string; rol: Rol; pin: string }): Promise<Usuario> {
   const sal = salNueva()
   const u: Usuario = {
+    id: nuevoId('usu'),
     nombre: limpiarNombre(datos.nombre),
     rol: datos.rol,
     sal,
@@ -102,18 +103,18 @@ export async function crearUsuario(datos: { nombre: string; rol: Rol; pin: strin
     activo: true,
     creado: new Date().toISOString(),
   }
-  u.id = await db.usuarios.add(u)
+  await db.usuarios.add(u)
   await anotar('usuario', `${usuarioEnSesion() ? '' : 'Primer uso: '}Creó el usuario ${u.nombre} (${datos.rol === 'admin' ? 'administrador' : 'cobrador'})`)
   return u
 }
 
-export async function cambiarPin(id: number, pin: string) {
+export async function cambiarPin(id: Id, pin: string) {
   const sal = salNueva()
   await db.usuarios.update(id, { sal, pinHash: huellaPin(pin, sal) })
 }
 
 /** Cuántos administradores activos quedarían si se cambia este usuario (nunca debe quedar en cero). */
-export async function adminsActivosSin(id: number): Promise<number> {
+export async function adminsActivosSin(id: Id): Promise<number> {
   return (await db.usuarios.toArray()).filter((u) => u.id !== id && u.activo && u.rol === 'admin').length
 }
 

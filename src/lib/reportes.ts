@@ -1,4 +1,4 @@
-import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type FechaISO, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Salida, type Sesion } from '../db'
+import { db, NOMBRE_MULTA, type Ajustes, type Asistencia, type FechaISO, type Id, type Multa, type PagoPrestamo, type Persona, type Prestamo, type Salida, type Sesion } from '../db'
 import { deISO, fechaCorta, q, redondear, sumar } from './formato'
 import { nombreCaja } from './prestamos'
 
@@ -73,11 +73,11 @@ export function periodoActual(lista: Periodo[], hoy: FechaISO): Periodo {
 // ---------- Ayudas ----------
 
 function indices(d: Datos) {
-  const fechaSesion = new Map(d.sesiones.map((s) => [s.id!, s.fecha]))
+  const fechaSesion = new Map(d.sesiones.map((s) => [s.id, s.fecha]))
   const persona = new Map(d.personas.map((p) => [p.libreta, p]))
-  const prestamo = new Map(d.prestamos.map((p) => [p.id!, p]))
+  const prestamo = new Map(d.prestamos.map((p) => [p.id, p]))
   // Fecha en que un préstamo se cerró por reestructuración (= fecha del préstamo nuevo)
-  const cerradoEl = new Map<number, FechaISO>()
+  const cerradoEl = new Map<Id, FechaISO>()
   for (const p of d.prestamos) if (p.origenId) cerradoEl.set(p.origenId, p.fecha)
   return { fechaSesion, persona, prestamo, cerradoEl }
 }
@@ -89,7 +89,7 @@ function deudaAl(d: Datos, ix: ReturnType<typeof indices>, libreta: number | nul
     if (libreta != null && p.libreta !== libreta) continue
     if (caja && p.caja !== caja) continue
     if (p.fecha > hasta) continue
-    const cerrado = ix.cerradoEl.get(p.id!)
+    const cerrado = ix.cerradoEl.get(p.id)
     if (cerrado && cerrado <= hasta) continue
     const abonado = sumar(
       d.pagos.filter((x) => x.prestamoId === p.id && x.fecha <= hasta),

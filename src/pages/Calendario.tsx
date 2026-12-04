@@ -3,7 +3,7 @@ import { useCargando } from '../lib/carga'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { CalendarClock, ScanLine, Users } from 'lucide-react'
-import { anotar, db, type Sesion } from '../db'
+import { anotar, db, type Id, type Sesion } from '../db'
 import { useToast } from '../lib/hooks'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { descargarPDF } from '../lib/pdf'
@@ -52,10 +52,10 @@ export default function Calendario({ incrustado }: { incrustado?: boolean } = {}
   const ajustes = useAjustes()
   const { esAdmin } = useAdmin()
   const [editando, setEditando] = useState<Sesion | null>(null)
-  const [elegida, setElegida] = useState<number | null>(null)
+  const [elegida, setElegida] = useState<Id | null>(null)
   const d = useLiveQuery(async () => {
     const [sesiones, asistencias] = await Promise.all([db.sesiones.toArray(), db.asistencias.toArray()])
-    const conteo = new Map<number, { n: number; ahorro: number }>()
+    const conteo = new Map<Id, { n: number; ahorro: number }>()
     for (const a of asistencias) {
       const x = conteo.get(a.sesionId) ?? { n: 0, ahorro: 0 }
       x.n++
@@ -73,7 +73,7 @@ export default function Calendario({ incrustado }: { incrustado?: boolean } = {}
   const reuniones: Reunion[] = d.sesiones.map((s) => {
     const cancelada = s.estado === 'cancelada'
     if (!cancelada) k++
-    const c = d.conteo.get(s.id!)
+    const c = d.conteo.get(s.id)
     const estado: Estado = cancelada ? 'cancelada' : s.fecha === hoy ? 'hoy' : s.estado === 'cerrada' || (s.fecha < hoy && c) ? 'hecha' : s.fecha < hoy ? 'sin-cerrar' : 'por-venir'
     return { s, semana: cancelada ? null : k, estado, llegaron: c?.n ?? 0, recibido: redondear(c?.ahorro ?? 0) }
   })
@@ -186,7 +186,7 @@ export default function Calendario({ incrustado }: { incrustado?: boolean } = {}
                         key={r.s.id}
                         type="button"
                         onClick={() => {
-                          setElegida(r.s.id!)
+                          setElegida(r.s.id)
                           // En el celular el detalle está arriba: subir para verlo
                           if (window.innerWidth < 1024) document.getElementById('detalle-reunion')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                         }}
@@ -270,7 +270,7 @@ export default function Calendario({ incrustado }: { incrustado?: boolean } = {}
           <EditarSesion
             sesion={editando}
             ocupadas={d.sesiones.filter((s) => s.id !== editando.id && s.estado !== 'cancelada').map((s) => s.fecha)}
-            tieneDatos={(d.conteo.get(editando.id!)?.n ?? 0) > 0}
+            tieneDatos={(d.conteo.get(editando.id)?.n ?? 0) > 0}
             onListo={(m) => {
               setEditando(null)
               mostrar(m)
@@ -327,7 +327,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
         cargando={ocupado}
         onClick={() =>
           ejecutar(async () => {
-            await db.sesiones.update(sesion.id!, { fecha, nota: nota.trim() || undefined, estado: sesion.estado === 'cancelada' ? 'pendiente' : sesion.estado })
+            await db.sesiones.update(sesion.id, { fecha, nota: nota.trim() || undefined, estado: sesion.estado === 'cancelada' ? 'pendiente' : sesion.estado })
             await anotar('reunion', `Movió la reunión del ${fechaCorta(sesion.fechaOriginal)} al ${fechaCorta(fecha)}${nota.trim() ? ` (${nota.trim()})` : ''}`)
             onListo(`Reunión pasada al ${fechaCorta(fecha)}`)
           })
@@ -342,7 +342,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
             disabled={ocupado}
             onClick={() =>
               ejecutar(async () => {
-                await db.sesiones.update(sesion.id!, { fecha: sesion.fechaOriginal, nota: undefined })
+                await db.sesiones.update(sesion.id, { fecha: sesion.fechaOriginal, nota: undefined })
                 await anotar('reunion', `Regresó la reunión a su fecha original ${fechaCorta(sesion.fechaOriginal)}`)
                 onListo('Regresó a su fecha original')
               })
@@ -357,7 +357,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
             disabled={ocupado}
             onClick={() =>
               ejecutar(async () => {
-                await db.sesiones.update(sesion.id!, { estado: 'pendiente' })
+                await db.sesiones.update(sesion.id, { estado: 'pendiente' })
                 await anotar('reunion', `Volvió a activar la reunión del ${fechaCorta(sesion.fecha)}`)
                 onListo('Reunión activada')
               })
@@ -374,7 +374,7 @@ function EditarSesion({ sesion, ocupadas, tieneDatos, onListo }: { sesion: Sesio
               onClick={() =>
                 ejecutar(async () => {
                   if (!confirm('¿Cancelar esta reunión? No habrá reunión esa semana.')) return setOcupado(false)
-                  await db.sesiones.update(sesion.id!, { estado: 'cancelada', nota: nota.trim() || 'Sin reunión' })
+                  await db.sesiones.update(sesion.id, { estado: 'cancelada', nota: nota.trim() || 'Sin reunión' })
                   await anotar('reunion', `Canceló la reunión del ${fechaCorta(sesion.fecha)}`)
                   onListo('Reunión cancelada')
                 })

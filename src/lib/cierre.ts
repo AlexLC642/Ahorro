@@ -57,7 +57,7 @@ export interface ResultadoCierre {
  * - A lo que se entrega se le descuenta lo que deba (préstamos y multas pendientes).
  */
 export function calcularCierre(d: DatosCierre, a: Ajustes): ResultadoCierre {
-  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id, p.caja]))
   const vaAlFondo = (x: PagoPrestamo) => x.interesACajaChica || cajaDe.get(x.prestamoId) === 'chica'
 
   const intereses = sumar(d.pagos.filter(vaAlFondo), (x) => x.interes)

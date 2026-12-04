@@ -1,4 +1,4 @@
-import type { Ajustes, FechaISO } from '../db'
+import type { Ajustes, FechaISO, Id } from '../db'
 import { redondear, sumar } from './formato'
 import { estadoPrestamo, nombreCaja } from './prestamos'
 import { cargarDatos, type Datos } from './reportes'
@@ -48,7 +48,7 @@ export interface Caja {
 }
 
 /** Dinero nuevo que sale con un préstamo (en reestructuración, solo lo extra). */
-function dineroEntregado(d: Datos, idPrestamo: number): number {
+function dineroEntregado(d: Datos, idPrestamo: Id): number {
   const p = d.prestamos.find((x) => x.id === idPrestamo)
   if (!p) return 0
   if (!p.origenId) return p.monto
@@ -86,7 +86,7 @@ export function totalCampo(c: Caja, k: (typeof CAMPOS)[number] | 'multaTotal'): 
 }
 
 export function calcularCaja(d: Datos, a: Ajustes): Caja {
-  const fechaSesion = new Map(d.sesiones.map((s) => [s.id!, s.fecha]))
+  const fechaSesion = new Map(d.sesiones.map((s) => [s.id, s.fecha]))
   const reuniones = new Set(d.sesiones.filter((s) => s.estado !== 'cancelada').map((s) => s.fecha))
   const dias = new Map<FechaISO, DiaCaja>()
   const dia = (f: FechaISO): DiaCaja => {
@@ -130,7 +130,7 @@ export function calcularCaja(d: Datos, a: Ajustes): Caja {
     r.rifa += x.rifa
   }
   for (const m of d.multas) if (m.pagada && m.fechaPago) dia(m.fechaPago).multas += m.monto
-  const cajaDe = new Map(d.prestamos.map((p) => [p.id!, p.caja]))
+  const cajaDe = new Map(d.prestamos.map((p) => [p.id, p.caja]))
   for (const p of d.pagos) {
     const r = dia(p.fecha)
     const caja = cajaDe.get(p.prestamoId) ?? 'chica'
@@ -143,7 +143,7 @@ export function calcularCaja(d: Datos, a: Ajustes): Caja {
     else r.abonosGrande += p.abono
   }
   for (const p of d.prestamos) {
-    const monto = dineroEntregado(d, p.id!)
+    const monto = dineroEntregado(d, p.id)
     if (!monto) continue
     const r = dia(p.fecha)
     r.prestamos += monto

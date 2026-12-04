@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AJUSTES_INICIALES, anotar, CLAVE_SESION, completarAjustes, db, usuarioEnSesion, type Ajustes, type Usuario } from '../db'
+import { AJUSTES_INICIALES, anotar, CLAVE_SESION, completarAjustes, db, usuarioEnSesion, type Ajustes, type Id, type Usuario } from '../db'
 import { identificarConBiometria, verificarBiometria } from './biometria'
 import { pinCorrecto } from './acceso'
 
@@ -43,7 +43,7 @@ function guardarSesion(u: Usuario | null) {
 }
 
 export function ProveedorSesion({ children }: { children: ReactNode }) {
-  const [id, setId] = useState<number | null>(() => usuarioEnSesion()?.id ?? null)
+  const [id, setId] = useState<Id | null>(() => usuarioEnSesion()?.id ?? null)
   // Se lee de la base de datos: si el administrador cambia el rol o desactiva al usuario, se nota al instante
   // Al cambiar de usuario, useLiveQuery devuelve un instante el resultado anterior:
   // por eso se guarda junto con el id que se consultó y se ignora si no coincide
@@ -84,8 +84,8 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   const abrir = async (u: Usuario) => {
     guardarSesion(u)
-    setId(u.id!)
-    await db.usuarios.update(u.id!, { ultimoAcceso: new Date().toISOString() })
+    setId(u.id)
+    await db.usuarios.update(u.id, { ultimoAcceso: new Date().toISOString() })
     await anotar('acceso', `Entró ${u.nombre}`)
   }
 
@@ -100,12 +100,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
           return true
         },
         entrarConBiometria: async (u) => {
-          if (!u.activo || !(await verificarBiometria(u.id!))) return false
+          if (!u.activo || !(await verificarBiometria(u.id))) return false
           await abrir(u)
           return true
         },
         entrarConHuella: async (lista) => {
-          const id = await identificarConBiometria(lista.filter((u) => u.activo).map((u) => u.id!))
+          const id = await identificarConBiometria(lista.filter((u) => u.activo).map((u) => u.id))
           const u = lista.find((x) => x.id === id)
           if (!u) return false
           await abrir(u)

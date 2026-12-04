@@ -1,4 +1,4 @@
-import { db, obtenerAjustes, type Sesion } from '../db'
+import { db, idSesion, obtenerAjustes, type Sesion } from '../db'
 import { hoyISO, sumarDias, diaSemana, deISO } from './formato'
 import { nombreFeriado } from './feriados'
 
@@ -29,7 +29,7 @@ async function generar(): Promise<number> {
   while (f <= a.fechaCierre) {
     if (!existentes.has(f)) {
       const feriado = nombreFeriado(f)
-      nuevas.push({ fechaOriginal: f, fecha: f, estado: 'pendiente', ...(feriado ? { nota: `Feriado: ${feriado}` } : {}) })
+      nuevas.push({ id: idSesion(f), fechaOriginal: f, fecha: f, estado: 'pendiente', ...(feriado ? { nota: `Feriado: ${feriado}` } : {}) })
     }
     f = sumarDias(f, 7)
   }
@@ -39,10 +39,10 @@ async function generar(): Promise<number> {
     const fuera = todas.filter((s) => s.fechaOriginal < a.fechaInicio || s.fechaOriginal > a.fechaCierre)
     for (const s of fuera) {
       const usada =
-        (await db.asistencias.where({ sesionId: s.id! }).count()) +
-        (await db.multas.where({ sesionId: s.id! }).count()) +
-        (await db.pagos.where({ sesionId: s.id! }).count())
-      if (!usada) await db.sesiones.delete(s.id!)
+        (await db.asistencias.where({ sesionId: s.id }).count()) +
+        (await db.multas.where({ sesionId: s.id }).count()) +
+        (await db.pagos.where({ sesionId: s.id }).count())
+      if (!usada) await db.sesiones.delete(s.id)
     }
     if (nuevas.length) await db.sesiones.bulkAdd(nuevas)
   })

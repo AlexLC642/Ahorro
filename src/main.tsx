@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import App from './App'
 import { ProveedorSesion } from './lib/contexto'
+import { PuertaNube } from './pages/Conectar'
 import { pedirAlmacenamientoPersistente } from './db'
 import './lib/instalar' // atrapa el aviso de "instalar app" apenas carga
 
@@ -21,9 +22,11 @@ pedirAlmacenamientoPersistente()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <ProveedorSesion>
-        <App />
-      </ProveedorSesion>
+      <PuertaNube>
+        <ProveedorSesion>
+          <App />
+        </ProveedorSesion>
+      </PuertaNube>
     </BrowserRouter>
   </StrictMode>,
 )

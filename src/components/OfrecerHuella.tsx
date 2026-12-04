@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Fingerprint } from 'lucide-react'
-import type { Usuario } from '../db'
+import type { Id, Usuario } from '../db'
 import { useAjustes } from '../lib/contexto'
 import { activarBiometria, biometriaDisponible, contextoSeguro, llaveGuardada } from '../lib/biometria'
 import { Boton, Modal } from './ui'
 
-const clave = (id: number) => `no-ofrecer-huella-${id}`
+const clave = (id: Id) => `no-ofrecer-huella-${id}`
 
 function leer(k: string, almacen: 'local' | 'session'): boolean {
   try {
@@ -33,7 +33,7 @@ export default function OfrecerHuella({ usuario }: { usuario: Usuario }) {
   const [listo, setListo] = useState(false)
 
   useEffect(() => {
-    const id = usuario.id!
+    const id = usuario.id
     if (!contextoSeguro() || llaveGuardada(id) || leer(clave(id), 'local') || leer(clave(id), 'session')) return
     let vivo = true
     biometriaDisponible().then((ok) => {
@@ -76,7 +76,7 @@ export default function OfrecerHuella({ usuario }: { usuario: Usuario }) {
             onClick={async () => {
               setError(null)
               try {
-                await activarBiometria(ajustes.nombreGrupo, usuario.id!, usuario.nombre)
+                await activarBiometria(ajustes.nombreGrupo, usuario.id, usuario.nombre)
                 setListo(true)
               } catch {
                 setError('No se pudo vincular. Puede intentarlo después en Ajustes → Respaldo y celular.')
@@ -89,7 +89,7 @@ export default function OfrecerHuella({ usuario }: { usuario: Usuario }) {
             variante="fantasma"
             className="w-full"
             onClick={() => {
-              guardar(clave(usuario.id!), 'local')
+              guardar(clave(usuario.id), 'local')
               cerrar()
             }}
           >

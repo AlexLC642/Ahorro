@@ -74,6 +74,19 @@
   --animate-barra: barra 1.1s ease-in-out infinite;
   --animate-brillo: brillo 1.4s ease-in-out infinite;
   --animate-sacudir: sacudir 0.4s ease-in-out;
+  /* La palomita de "Sincronizado" aparece con un pequeño salto */
+  --animate-listo: listo 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+
+  @keyframes listo {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 
   @keyframes sacudir {
     0%,

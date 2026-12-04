@@ -1,6 +1,9 @@
 import { anotar, completarAjustes, db, sinSello, type Ajustes, type Asistencia, type Persona } from '../db'
 import { hoyISO, limpiarNombre } from './formato'
+import { convertirRespaldoViejo } from './migracion'
 
+/** Versión del formato del respaldo: 4 = ids de texto (los anteriores usaban números). */
+const VERSION_RESPALDO = 4
 const CLAVE_ULTIMO = 'ultimo-respaldo'
 const TABLAS = ['personas', 'sesiones', 'asistencias', 'multas', 'prestamos', 'pagos', 'ajustes', 'historial', 'salidas', 'usuarios'] as const
 
@@ -19,7 +22,7 @@ export function descargar(nombre: string, contenido: Blob) {
 export async function exportarRespaldo() {
   const datos: Record<string, unknown[]> = {}
   for (const t of TABLAS) datos[t] = await db.table(t).toArray()
-  const archivo = { app: 'grupo-ahorro', version: 3, fecha: new Date().toISOString(), datos }
+  const archivo = { app: 'grupo-ahorro', version: VERSION_RESPALDO, fecha: new Date().toISOString(), datos }
   descargar(`respaldo-ahorro-${hoyISO()}.json`, new Blob([JSON.stringify(archivo)], { type: 'application/json' }))
   await anotar('datos', 'Se descargó un respaldo')
   try {
@@ -52,10 +55,22 @@ export async function leerInfoRespaldo(archivo: File): Promise<{ fecha: string |
   }
 }
 
-/** Reemplaza todos los datos con los del archivo. */
-export async function importarRespaldo(archivo: File) {
+/** Palabra que se debe escribir para reemplazar los datos de TODOS los aparatos del grupo. */
+export const PALABRA_REEMPLAZAR = 'REEMPLAZAR'
+
+/** ¿Ya hay datos en la base? (con la nube, cargar un respaldo los reemplaza en todos los aparatos) */
+export async function baseConDatos(): Promise<boolean> {
+  return (await db.usuarios.count()) + (await db.personas.count()) + (await db.historial.count()) > 0
+}
+
+/**
+ * Reemplaza todos los datos con los del archivo.
+ * Con la nube esto borra los datos de TODOS los aparatos del grupo: si la base ya tiene datos hay que confirmarlo (`confirmado`).
+ */
+export async function importarRespaldo(archivo: File, confirmado = false) {
+  if (!confirmado && (await baseConDatos())) throw new Error('Falta confirmar: esto reemplaza los datos de todos los aparatos del grupo.')
   if (archivo.size > 50 * 1024 * 1024) throw new Error('El archivo es demasiado grande para ser un respaldo.')
-  let json: { app?: string; fecha?: string; datos?: Record<string, unknown> }
+  let json: { app?: string; version?: number; fecha?: string; datos?: Record<string, unknown> }
   try {
     json = JSON.parse(await archivo.text())
   } catch {
@@ -70,7 +85,15 @@ export async function importarRespaldo(archivo: File) {
   const personas = (json.datos.personas ?? []) as Partial<Persona>[]
   if (personas.some((p) => !Number.isInteger(p.libreta) || !p.nombre)) throw new Error('El respaldo tiene ahorradores sin número de libreta o sin nombre.')
 
-  const datos = json.datos
+  // Respaldos viejos (versión 3 o menos): ids numéricos → ids de texto
+  const version = typeof json.version === 'number' ? json.version : 0
+  if (version > VERSION_RESPALDO) throw new Error('El respaldo es de una versión más nueva de la aplicación. Actualice la aplicación e intente de nuevo.')
+  let datos = json.datos
+  if (version < 4) datos = convertirRespaldoViejo(datos).datos
+  else
+    for (const t of TABLAS) {
+      if (t !== 'ajustes' && (datos[t] as { id?: unknown }[] | undefined)?.some((x) => typeof x?.id !== 'string')) throw new Error(`El respaldo está dañado (sección “${t}”).`)
+    }
   const usuarios = datos.usuarios as { nombre?: string; rol?: string; pinHash?: string; sal?: string }[] | undefined
   if (usuarios?.some((u) => !u.nombre || !u.pinHash || !u.sal || (u.rol !== 'admin' && u.rol !== 'cobrador'))) throw new Error('El respaldo tiene usuarios dañados.')
   await sinSello(() =>

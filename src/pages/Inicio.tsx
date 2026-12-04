@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, CircleAlert, HardDriveDownload, PencilLine, ScanLine } from 'lucide-react'
-import { db, NOMBRE_HISTORIAL, type Historial } from '../db'
+import { db, NOMBRE_HISTORIAL, type Historial, type Id } from '../db'
 import { useAdmin, useAjustes } from '../lib/contexto'
 import { useCargando } from '../lib/carga'
 import { cargarDatos } from '../lib/reportes'
@@ -11,6 +11,7 @@ import { cuandoPagar, estadoPrestamo, reunionParaPagar } from '../lib/prestamos'
 import { diasEntre, numeroSemana, ordenarSesiones } from '../lib/sesiones'
 import { fechaCorta, fechaLarga, fechaMedia, hoyISO, q, redondear, sumar, sumarDias } from '../lib/formato'
 import { ultimoRespaldo } from '../lib/respaldo'
+import Revisar from '../components/Revisar'
 import { Boton, Cifras, Encabezado, EsqueletoPagina, Tarjeta } from '../components/ui'
 
 /**
@@ -33,7 +34,7 @@ export default function Inicio() {
   const ajustes = useAjustes()
   const navegar = useNavigate()
   const d = useLiveQuery(cargarDatos)
-  const actividad = useLiveQuery(() => db.historial.orderBy('id').reverse().limit(200).toArray(), [], [] as Historial[])
+  const actividad = useLiveQuery(() => db.historial.orderBy('momento').reverse().limit(200).toArray(), [], [] as Historial[])
   useCargando(!d)
 
   const hoy = hoyISO()
@@ -46,14 +47,14 @@ export default function Inicio() {
     const personasActivas = d.personas.filter((p) => p.activo)
 
     // Ahorro y llegadas por reunión
-    const porSesion = new Map<number, { ahorro: number; llegaron: number }>()
+    const porSesion = new Map<Id, { ahorro: number; llegaron: number }>()
     for (const a of d.asistencias) {
       const x = porSesion.get(a.sesionId) ?? { ahorro: 0, llegaron: 0 }
       x.ahorro += a.ahorro
       x.llegaron++
       porSesion.set(a.sesionId, x)
     }
-    const hilos = activas.map((s) => ({ fecha: s.fecha, ahorro: redondear(porSesion.get(s.id!)?.ahorro ?? 0), llegaron: porSesion.get(s.id!)?.llegaron ?? 0 }))
+    const hilos = activas.map((s) => ({ fecha: s.fecha, ahorro: redondear(porSesion.get(s.id)?.ahorro ?? 0), llegaron: porSesion.get(s.id)?.llegaron ?? 0 }))
     const tejidas = hilos.filter((x) => x.fecha <= hoy && x.llegaron > 0)
     const ultima = tejidas[tejidas.length - 1]
     const asistenciaProm = tejidas.length && personasActivas.length ? Math.round((sumar(tejidas, (x) => x.llegaron) / tejidas.length / personasActivas.length) * 100) : null
@@ -175,6 +176,8 @@ export default function Inicio() {
           {r.reunionHoy ? 'Ir al cobro' : 'Abrir cobro'}
         </Boton>
       </Encabezado>
+
+      {esAdmin && <Revisar />}
 
       <Cifras
         items={[

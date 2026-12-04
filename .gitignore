@@ -34,6 +34,9 @@ respaldo*.json
 *.local
 *.pem
 *.key
+# Dexie Cloud: dexie-cloud.key trae la clave secreta de la base en la nube
+dexie-cloud.key
+dexie-cloud.json
 .vercel/
 
 # --- Herramientas de trabajo (se regeneran) -------------------------------
